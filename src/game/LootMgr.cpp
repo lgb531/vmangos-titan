@@ -23,6 +23,8 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "ProgressBar.h"
+#include "Player.h"
+#include "SpellAuraDefines.h"
 #include "World.h"
 #include "Util.h"
 #include "Conditions.h"
@@ -59,7 +61,7 @@ public:
     bool HasQuestDrop() const;                          // True if group includes at least 1 quest drop entry
     bool HasQuestDropForPlayer(Player const* player) const;
     // The same for active quests of the player
-    void Process(Loot& loot) const;                     // Rolls an item from the group (if any) and adds the item to the loot
+    void Process(Loot& loot, Player const* lootOwner) const; // Rolls an item from the group (if any) and adds the item to the loot
     float RawTotalChance() const;                       // Overall chance for the group (without equal chanced items)
     float TotalChance() const;                          // Overall chance for the group
 
@@ -69,9 +71,26 @@ private:
     LootStoreItemList ExplicitlyChanced;                // Entries with chances defined in DB
     LootStoreItemList EqualChanced;                     // Zero chances - every entry takes the same chance
 
-    LootStoreItem const* Roll(Loot const& loot) const;                 // Rolls an item from the group, returns nullptr if all miss their chances
+    LootStoreItem const* Roll(Loot const& loot, Player const* lootOwner) const; // Rolls an item from the group, returns nullptr if all miss their chances
     bool hasConditionalEqualChancedItem;
 };
+
+namespace
+{
+    float ApplyDiabloMagicFind(float chance, Player const* lootOwner, bool needsQuest)
+    {
+        if (needsQuest || !lootOwner || chance <= 0.0f || chance >= 100.0f ||
+            !sWorld.getConfig(CONFIG_BOOL_DIABLO_AFFIX_ENABLE))
+            return chance;
+
+        float const magicFindBonus = lootOwner->GetTotalAuraModifier(SPELL_AURA_DIABLO_MAGIC_FIND);
+        if (magicFindBonus <= 0.0f)
+            return chance;
+
+        float const modifiedChance = chance * (1.0f + magicFindBonus / 100.0f);
+        return modifiedChance > 100.0f ? 100.0f : modifiedChance;
+    }
+}
 
 //Remove all data and free all memory
 void LootStore::Clear()
@@ -251,21 +270,31 @@ void LootStore::ReportNotExistedId(uint32 id) const
 // --------- LootStoreItem ---------
 //
 
-// Checks if the entry (quest, non-quest, reference) takes it's chance (at loot generation)
-// RATE_DROP_ITEMS is no longer used for all types of entries
-bool LootStoreItem::Roll(bool rate) const
+float LootStoreItem::GetEffectiveChance(bool rate, Player const* lootOwner) const
 {
-    if (chance >= 100.0f)
-        return true;
+    float effectiveChance = chance;
 
     if (mincountOrRef < 0)                                  // reference case
-        return roll_chance_f(chance * (rate ? sWorld.getConfig(CONFIG_FLOAT_RATE_DROP_ITEM_REFERENCED) : 1.0f));
+        effectiveChance *= rate ? sWorld.getConfig(CONFIG_FLOAT_RATE_DROP_ITEM_REFERENCED) : 1.0f;
+    else
+    {
+        ItemPrototype const* pProto = sObjectMgr.GetItemPrototype(itemid);
+        if (pProto && rate)
+            effectiveChance *= sWorld.getConfig(qualityToRate[pProto->Quality]);
+    }
 
-    ItemPrototype const* pProto = sObjectMgr.GetItemPrototype(itemid);
+    return ApplyDiabloMagicFind(effectiveChance, lootOwner, needs_quest);
+}
 
-    float qualityModifier = pProto && rate ? sWorld.getConfig(qualityToRate[pProto->Quality]) : 1.0f;
+// Checks if the entry (quest, non-quest, reference) takes it's chance (at loot generation)
+// RATE_DROP_ITEMS is no longer used for all types of entries
+bool LootStoreItem::Roll(bool rate, Player const* lootOwner) const
+{
+    float const effectiveChance = GetEffectiveChance(rate, lootOwner);
+    if (effectiveChance >= 100.0f)
+        return true;
 
-    return roll_chance_f(chance * qualityModifier);
+    return roll_chance_f(effectiveChance);
 }
 
 // Checks correctness of values
@@ -1088,21 +1117,22 @@ void LootTemplate::LootGroup::AddEntry(LootStoreItem& item)
 }
 
 // Rolls an item from the group, returns nullptr if all miss their chances
-LootStoreItem const* LootTemplate::LootGroup::Roll(Loot const& loot) const
+LootStoreItem const* LootTemplate::LootGroup::Roll(Loot const& loot, Player const* lootOwner) const
 {
     if (!ExplicitlyChanced.empty())                         // First explicitly chanced entries are checked
     {
         float Roll = rand_chance_f();
 
-        for (const auto& i : ExplicitlyChanced) //check each explicitly chanced entry in the template and modify its chance based on quality.
+        for (const auto& i : ExplicitlyChanced) //check each explicitly chanced entry in the template.
         {
             if (!i.AllowedForTeam(loot))
                 continue;
 
-            if (i.chance >= 100.0f)
+            float const effectiveChance = i.GetEffectiveChance(false, lootOwner);
+            if (effectiveChance >= 100.0f)
                 return &i;
 
-            Roll -= i.chance;
+            Roll -= effectiveChance;
             if (Roll < 0)
                 return &i;
         }
@@ -1152,9 +1182,9 @@ bool LootTemplate::LootGroup::HasQuestDropForPlayer(Player const* player) const
 }
 
 // Rolls an item from the group (if any takes its chance) and adds the item to the loot
-void LootTemplate::LootGroup::Process(Loot& loot) const
+void LootTemplate::LootGroup::Process(Loot& loot, Player const* lootOwner) const
 {
-    LootStoreItem const* item = Roll(loot);
+    LootStoreItem const* item = Roll(loot, lootOwner);
     if (item != nullptr)
         loot.AddItem(*item);
 }
@@ -1245,14 +1275,14 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, Player* lootOwner
         if (groupId > Groups.size())
             return;                                         // Error message already printed at loading stage
 
-        Groups[groupId - 1].Process(loot);
+        Groups[groupId - 1].Process(loot, lootOwner);
         return;
     }
 
     // Rolling non-grouped items
     for (const auto& itr : Entries)
     {
-        if (!itr.Roll(rate))
+        if (!itr.Roll(rate, lootOwner))
             continue;                                       // Bad luck for the entry
 
         if (itr.mincountOrRef < 0)                          // References processing
@@ -1275,7 +1305,7 @@ void LootTemplate::Process(Loot& loot, LootStore const& store, Player* lootOwner
 
     // Now processing groups
     for (const auto& group : Groups)
-        group.Process(loot);
+        group.Process(loot, lootOwner);
 }
 
 // True if template includes at least 1 quest drop entry

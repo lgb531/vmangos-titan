@@ -234,6 +234,10 @@ class ChatHandler
         bool HandleDebugLootTableCommand(char*);
         bool HandleDebugItemEnchantCommand(int lootid, uint32 simCount);
         bool HandleServiceDeleteCharacters(char* args);
+        bool HandleDiabloAffixCommand(char* args);
+        bool HandleDiabloEnchantCommand(char* args);
+        bool HandleDiabloMagicFindCommand(char* args);
+        bool HandleDiabloHonorCommand(char* args);
 
         bool HandleSpamerMute(char* args);
         bool HandleSpamerUnmute(char* args);

@@ -39,6 +39,10 @@ cmake-build-*
 /build/
 /run/
 /opt/
+/tmp
+/migrations/
+/docs/
+/AGENTS.md
 tags
 TAGS
 !.gitignore
@@ -118,3 +122,14 @@ sql/migrations/world_db_updates.sql
 revision.h
 migrations_list.h
 Progression.h
+
+# Local docs and external reference files
+/docs/*
+!/docs/README.md
+*.md
+
+/scripts/*
+/output/*
+/contrib/diablo/*
+.playwright-cli/
+*.txt

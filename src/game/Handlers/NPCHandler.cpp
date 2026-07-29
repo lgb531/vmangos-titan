@@ -20,6 +20,9 @@
  */
 
 #include "Common.h"
+#include "CustomElegonMessenger.h"
+#include "CustomHardcore.h"
+#include "CustomHoradricCube.h"
 #include "Language.h"
 #include "Database/DatabaseEnv.h"
 #include "WorldPacket.h"
@@ -48,6 +51,9 @@ enum StableResultCode
 
 void WorldSession::HandleTabardVendorActivateOpcode(WorldPackets::Npc::TabardVendorActivate const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     Creature* unit = GetPlayer()->GetNPCIfCanInteractWith(packet.guid, UNIT_NPC_FLAG_TABARDDESIGNER);
     if (!unit)
     {
@@ -360,6 +366,9 @@ void WorldSession::HandleGossipHelloOpcode(WorldPackets::Npc::GossipHello const&
     if (pCreature->IsSpiritGuide())
         pCreature->SendAreaSpiritHealerQueryOpcode(_player);
 
+    if (CustomElegonMessenger::HandleGossipHello(*_player, *pCreature))
+        return;
+
     if (!sScriptMgr.OnGossipHello(_player, pCreature))
     {
         _player->PrepareGossipMenu(pCreature, pCreature->GetDefaultGossipMenuId());
@@ -395,6 +404,9 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::Npc::GossipSelec
         if (!pCreature->HasExtraFlag(CREATURE_FLAG_EXTRA_NO_MOVEMENT_PAUSE))
             pCreature->PauseOutOfCombatMovement();
 
+        if (CustomElegonMessenger::HandleGossipSelect(*_player, *pCreature, sender, action))
+            return;
+
         if (!sScriptMgr.OnGossipSelect(_player, pCreature, sender, action, code))
             _player->OnGossipSelect(pCreature, packet.gossipListId);
     }
@@ -411,10 +423,25 @@ void WorldSession::HandleGossipSelectOptionOpcode(WorldPackets::Npc::GossipSelec
         if (!sScriptMgr.OnGossipSelect(_player, pGo, sender, action, code))
             _player->OnGossipSelect(pGo, packet.gossipListId);
     }
+    else if (packet.guid.IsItem())
+    {
+        Item* item = _player->GetItemByGuid(packet.guid);
+        if (!item)
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_DEBUG, "WORLD: HandleGossipSelectOptionOpcode - item %s not found in player inventory.", packet.guid.GetString().c_str());
+            return;
+        }
+
+        if (!CustomHoradricCube::HandleGossipSelect(*_player, packet.guid, sender, action))
+            sLog.Out(LOG_BASIC, LOG_LVL_DEBUG, "WORLD: HandleGossipSelectOptionOpcode - unhandled item gossip for %s.", packet.guid.GetString().c_str());
+    }
 }
 
 void WorldSession::HandleSpiritHealerActivateOpcode(WorldPackets::Npc::SpiritHealerActivate const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::RESURRECT))
+        return;
+
     Creature* unit = GetPlayer()->GetNPCIfCanInteractWith(packet.guid, UNIT_NPC_FLAG_SPIRITHEALER);
     if (!unit)
     {
@@ -429,6 +456,9 @@ void WorldSession::HandleSpiritHealerActivateOpcode(WorldPackets::Npc::SpiritHea
 
 void WorldSession::SendSpiritResurrect()
 {
+    if (CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::RESURRECT))
+        return;
+
     _player->ResurrectPlayer(0.5f, true);
 
     _player->DurabilityLossAll(0.25f, true);
@@ -1002,6 +1032,9 @@ void WorldSession::HandleStableSwapPet(WorldPackets::Npc::StableSwapPet const& p
 
 void WorldSession::HandleRepairItemOpcode(WorldPackets::Npc::RepairItem const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::VENDOR))
+        return;
+
     Creature* unit = GetPlayer()->GetNPCIfCanInteractWith(packet.npcGuid, UNIT_NPC_FLAG_REPAIR);
     if (!unit)
     {

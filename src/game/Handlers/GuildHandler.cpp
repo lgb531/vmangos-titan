@@ -20,6 +20,7 @@
  */
 
 #include "Common.h"
+#include "CustomHardcore.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "World.h"
@@ -46,6 +47,9 @@ void WorldSession::HandleGuildQueryOpcode(WorldPackets::Guild::GuildQuery const&
 
 void WorldSession::HandleGuildCreateOpcode(WorldPackets::Guild::GuildCreate const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     if (GetPlayer()->GetGuildId())                          // already in guild
         return;
 
@@ -73,6 +77,9 @@ void WorldSession::HandleGuildCreateOpcode(WorldPackets::Guild::GuildCreate cons
 
 void WorldSession::HandleGuildInviteOpcode(WorldPackets::Guild::GuildInvite const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     Player* player = nullptr;
     if (normalizePlayerName(const_cast<std::string&>(packet.invitedName)))
         player = ObjectAccessor::FindPlayerByName(packet.invitedName.c_str());
@@ -142,6 +149,9 @@ void WorldSession::HandleGuildInviteOpcode(WorldPackets::Guild::GuildInvite cons
 
 void WorldSession::HandleGuildRemoveOpcode(WorldPackets::Guild::GuildRemove const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -199,6 +209,9 @@ void WorldSession::HandleGuildRemoveOpcode(WorldPackets::Guild::GuildRemove cons
 
 void WorldSession::HandleGuildAcceptOpcode(NullClientPacket const& /*packet*/)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     Guild* guild;
     Player* player = GetPlayer();
 
@@ -266,6 +279,9 @@ void WorldSession::HandleGuildRosterOpcode(NullClientPacket const& /*packet*/)
 
 void WorldSession::HandleGuildPromoteOpcode(WorldPackets::Guild::GuildPromote const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -314,6 +330,9 @@ void WorldSession::HandleGuildPromoteOpcode(WorldPackets::Guild::GuildPromote co
 
 void WorldSession::HandleGuildDemoteOpcode(WorldPackets::Guild::GuildDemote const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -370,6 +389,9 @@ void WorldSession::HandleGuildDemoteOpcode(WorldPackets::Guild::GuildDemote cons
 
 void WorldSession::HandleGuildLeaveOpcode(NullClientPacket const& /*packet*/)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     Guild* guild = sGuildMgr.GetGuildById(_player->GetGuildId());
     if (!guild)
     {
@@ -407,6 +429,9 @@ void WorldSession::HandleGuildLeaveOpcode(NullClientPacket const& /*packet*/)
 
 void WorldSession::HandleGuildDisbandOpcode(NullClientPacket const& /*packet*/)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     Guild* guild = sGuildMgr.GetGuildById(GetPlayer()->GetGuildId());
     if (!guild)
     {
@@ -459,6 +484,18 @@ void WorldSession::HandleGuildLeaderOpcode(WorldPackets::Guild::GuildLeader cons
         return;
     }
 
+    if (slot->guid == oldLeader->GetObjectGuid())
+    {
+        SendGuildCommandResult(GUILD_INVITE_S, packet.playerName, ERR_GUILD_NAME_INVALID);
+        return;
+    }
+
+    if (CustomHardcore::IsFallenGuid(slot->guid.GetCounter()))
+    {
+        SendNotification("不能把公会会长转让给已经阵亡的硬核角色。");
+        return;
+    }
+
     guild->SetLeader(slot->guid);
     oldSlot->ChangeRank(GR_OFFICER);
 
@@ -467,6 +504,9 @@ void WorldSession::HandleGuildLeaderOpcode(WorldPackets::Guild::GuildLeader cons
 
 void WorldSession::HandleGuildMOTDOpcode(WorldPackets::Guild::GuildMOTD const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     if (utf8length(packet.motd).value_or(GUILD_MOTD_MAX_LENGTH + 1) > GUILD_MOTD_MAX_LENGTH)
     {
         ProcessAnticheatAction("PassiveAnticheat", "Attempt to set guild motd to string longer than client limit.", CHEAT_ACTION_LOG | CHEAT_ACTION_REPORT_GMS | CHEAT_ACTION_KICK);
@@ -491,6 +531,9 @@ void WorldSession::HandleGuildMOTDOpcode(WorldPackets::Guild::GuildMOTD const& p
 
 void WorldSession::HandleGuildSetPublicNoteOpcode(WorldPackets::Guild::GuildSetPublicNote const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -528,6 +571,9 @@ void WorldSession::HandleGuildSetPublicNoteOpcode(WorldPackets::Guild::GuildSetP
 
 void WorldSession::HandleGuildSetOfficerNoteOpcode(WorldPackets::Guild::GuildSetOfficerNote const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -564,6 +610,9 @@ void WorldSession::HandleGuildSetOfficerNoteOpcode(WorldPackets::Guild::GuildSet
 
 void WorldSession::HandleGuildRankOpcode(WorldPackets::Guild::GuildRank const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     Guild* guild = sGuildMgr.GetGuildById(GetPlayer()->GetGuildId());
     if (!guild)
     {
@@ -597,6 +646,9 @@ void WorldSession::HandleGuildRankOpcode(WorldPackets::Guild::GuildRank const& p
 
 void WorldSession::HandleGuildAddRankOpcode(WorldPackets::Guild::GuildAddRank const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     if (utf8length(packet.rankName).value_or(GUILD_RANK_MAX_LENGTH + 1) > GUILD_RANK_MAX_LENGTH)
     {
         ProcessAnticheatAction("PassiveAnticheat", "Attempt to set guild rank name to string longer than client limit.", CHEAT_ACTION_LOG | CHEAT_ACTION_REPORT_GMS | CHEAT_ACTION_KICK);
@@ -627,6 +679,9 @@ void WorldSession::HandleGuildAddRankOpcode(WorldPackets::Guild::GuildAddRank co
 
 void WorldSession::HandleGuildDelRankOpcode(NullClientPacket const& /*packet*/)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     Guild* guild = sGuildMgr.GetGuildById(GetPlayer()->GetGuildId());
     if (!guild)
     {
@@ -658,6 +713,9 @@ void WorldSession::SendGuildCommandResult(uint32 typecmd, std::string const& str
 #if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_8_4
 void WorldSession::HandleGuildChangeInfoTextOpcode(WorldPackets::Guild::GuildChangeInfoText const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     if (utf8length(packet.infoText).value_or(GUILD_INFO_MAX_LENGTH + 1) > GUILD_INFO_MAX_LENGTH)
     {
         ProcessAnticheatAction("PassiveAnticheat", "Attempt to set guild info to string longer than client limit.", CHEAT_ACTION_LOG | CHEAT_ACTION_REPORT_GMS | CHEAT_ACTION_KICK);
@@ -683,6 +741,9 @@ void WorldSession::HandleGuildChangeInfoTextOpcode(WorldPackets::Guild::GuildCha
 
 void WorldSession::HandleSaveGuildEmblemOpcode(WorldPackets::Guild::SaveGuildEmblem const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::GUILD_MANAGEMENT))
+        return;
+
     Creature* pCreature = GetPlayer()->GetNPCIfCanInteractWith(packet.vendorGuid, UNIT_NPC_FLAG_TABARDDESIGNER);
     if (!pCreature)
     {

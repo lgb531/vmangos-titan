@@ -20,6 +20,8 @@
  */
 
 #include "Common.h"
+#include "CustomHappyHours.h"
+#include "CustomHardcore.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "Opcodes.h"
@@ -256,6 +258,9 @@ pAuraHandler AuraHandler[TOTAL_AURAS] =
     &Aura::HandleAuraModUseNormalSpeed,                     //191 SPELL_AURA_USE_NORMAL_MOVEMENT_SPEED
     // Nostalrius - custom
     &Aura::HandleAuraAuraSpell,
+    &Aura::HandleNoImmediateEffect,                         //193 SPELL_AURA_DIABLO_ARMOR_MASTERY 暂未实现
+    &Aura::HandleNoImmediateEffect,                         //194 SPELL_AURA_DIABLO_DUAL_WIELD_MASTERY 暂未实现
+    &Aura::HandleNoImmediateEffect,                         //195 SPELL_AURA_DIABLO_MAGIC_FIND implemented in LootMgr
 };
 
 static AuraType const frozenAuraTypes[] = { SPELL_AURA_MOD_ROOT, SPELL_AURA_MOD_STUN, SPELL_AURA_NONE };
@@ -7018,8 +7023,10 @@ bool SpellAuraHolder::IsWeaponBuffCoexistableWith(SpellAuraHolder const* ref) co
 
 bool SpellAuraHolder::IsNeedVisibleSlot(Unit const* caster) const
 {
-    // Custom spells cannot be displayed on aura bar.
-    if (m_spellProto->IsCustomSpell())
+    // 自定义法术默认不进 aura 栏；少量全服状态需要作为玩家可见 buff 展示。
+    if (m_spellProto->IsCustomSpell() &&
+            m_spellProto->Id != CustomHardcore::HARDCORE_STATUS_AURA_SPELL_ID &&
+            m_spellProto->Id != CustomHappyHours::HAPPY_HOURS_SPELL_ID)
         return false;
 
     bool totemAura = caster && caster->GetTypeId() == TYPEID_UNIT && ((Creature*)caster)->IsTotem();

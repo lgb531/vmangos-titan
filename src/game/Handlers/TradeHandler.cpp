@@ -20,6 +20,7 @@
  */
 
 #include "Common.h"
+#include "CustomHardcore.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "World.h"
@@ -248,6 +249,12 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPackets::Trade::AcceptTrade cons
     if (!my_trade)
         return;
 
+    if (CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::TRADE))
+    {
+        _player->TradeCancel(true);
+        return;
+    }
+
     double lastModificationTimeInMS = difftime(time(nullptr), my_trade->GetLastModificationTime()) * 1000;
     if (lastModificationTimeInMS < my_trade->GetScamPreventionDelay()) // if we are not outside the delay period since last modification
     {
@@ -258,6 +265,11 @@ void WorldSession::HandleAcceptTradeOpcode(WorldPackets::Trade::AcceptTrade cons
     my_trade->SetLastModificationTime(time(nullptr)); // Update it
 
     Player* trader = my_trade->GetTrader();
+    if (CustomHardcore::BlockIfFallen(*trader, CustomHardcore::ActionBlock::TRADE))
+    {
+        _player->TradeCancel(true);
+        return;
+    }
 
     TradeData* his_trade = trader->m_trade;
     if (!his_trade)
@@ -545,6 +557,13 @@ void WorldSession::HandleBeginTradeOpcode(NullClientPacket const& /*packet*/)
     if (!my_trade)
         return;
 
+    if (CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::TRADE) ||
+        CustomHardcore::BlockIfFallen(*my_trade->GetTrader(), CustomHardcore::ActionBlock::TRADE))
+    {
+        _player->TradeCancel(true);
+        return;
+    }
+
     my_trade->GetTrader()->GetSession()->SendTradeStatus(TRADE_STATUS_OPEN_WINDOW);
     SendTradeStatus(TRADE_STATUS_OPEN_WINDOW);
 }
@@ -568,6 +587,12 @@ void WorldSession::HandleInitiateTradeOpcode(WorldPackets::Trade::InitiateTrade 
 {
     if (GetPlayer()->m_trade)
         return;
+
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::TRADE))
+    {
+        SendTradeStatus(TRADE_STATUS_YOU_DEAD);
+        return;
+    }
 
     if (!GetPlayer()->IsAlive())
     {
@@ -598,6 +623,12 @@ void WorldSession::HandleInitiateTradeOpcode(WorldPackets::Trade::InitiateTrade 
     if (!pOther)
     {
         SendTradeStatus(TRADE_STATUS_NO_TARGET);
+        return;
+    }
+
+    if (CustomHardcore::BlockIfFallen(*pOther, CustomHardcore::ActionBlock::TRADE))
+    {
+        SendTradeStatus(TRADE_STATUS_TARGET_DEAD);
         return;
     }
 
@@ -665,9 +696,21 @@ void WorldSession::HandleInitiateTradeOpcode(WorldPackets::Trade::InitiateTrade 
 
 void WorldSession::HandleSetTradeGoldOpcode(WorldPackets::Trade::SetTradeGold const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::TRADE))
+    {
+        _player->TradeCancel(true);
+        return;
+    }
+
     TradeData* my_trade = _player->GetTradeData();
     if (!my_trade || !my_trade->GetTrader())
         return;
+    if (CustomHardcore::BlockIfFallen(*my_trade->GetTrader(), CustomHardcore::ActionBlock::TRADE))
+    {
+        _player->TradeCancel(true);
+        return;
+    }
+
     TradeData* his_trade = my_trade->GetTrader()->m_trade;
     if (!his_trade)
         return;
@@ -683,9 +726,21 @@ void WorldSession::HandleSetTradeGoldOpcode(WorldPackets::Trade::SetTradeGold co
 
 void WorldSession::HandleSetTradeItemOpcode(WorldPackets::Trade::SetTradeItem const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::TRADE))
+    {
+        _player->TradeCancel(true);
+        return;
+    }
+
     TradeData* my_trade = _player->GetTradeData();
     if (!my_trade || !my_trade->GetTrader())
         return;
+    if (CustomHardcore::BlockIfFallen(*my_trade->GetTrader(), CustomHardcore::ActionBlock::TRADE))
+    {
+        _player->TradeCancel(true);
+        return;
+    }
+
     TradeData* his_trade = my_trade->GetTrader()->m_trade;
     if (!his_trade)
         return;

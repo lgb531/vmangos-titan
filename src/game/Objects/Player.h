@@ -631,6 +631,7 @@ enum PlayerLoginQueryIndex
     PLAYER_LOGIN_QUERY_LOADMAILEDITEMS,
     PLAYER_LOGIN_QUERY_BATTLEGROUND_DATA,
     PLAYER_LOGIN_QUERY_FORGOTTEN_SKILLS,
+    PLAYER_LOGIN_QUERY_LOADTITANSHARDS,
 
     MAX_PLAYER_LOGIN_QUERY
 };
@@ -2192,6 +2193,7 @@ class Player final: public Unit
 
     private:
         HonorMgr  m_honorMgr;
+        uint32 m_titanShards;
         void UpdatePvPFlagTimer(uint32 diff);
         void UpdatePvPContestedFlagTimer(uint32 diff);
     public:
@@ -2222,6 +2224,8 @@ class Player final: public Unit
 
         HonorMgr&       GetHonorMgr() { return m_honorMgr; }
         HonorMgr const& GetHonorMgr() const { return m_honorMgr; }
+        uint32 GetTitanShards() const { return m_titanShards; }
+        void SetTitanShards(uint32 amount) { m_titanShards = amount; }
 
         /*********************************************************/
         /***               OUTDOOR PVP SYSTEM                  ***/

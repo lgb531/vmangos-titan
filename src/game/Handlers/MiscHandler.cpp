@@ -20,6 +20,7 @@
  */
 
 #include "Common.h"
+#include "CustomHardcore.h"
 #include "Language.h"
 #include "Database/DatabaseEnv.h"
 #include "Database/DatabaseImpl.h"
@@ -572,6 +573,9 @@ void WorldSession::HandleBugOpcode(WorldPackets::Misc::Bug const& packet)
 
 void WorldSession::HandleReclaimCorpseOpcode(WorldPackets::Misc::ReclaimCorpse const& /*packet*/)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::RESURRECT))
+        return;
+
     if (GetPlayer()->IsAlive())
         return;
 
@@ -604,6 +608,13 @@ void WorldSession::HandleReclaimCorpseOpcode(WorldPackets::Misc::ReclaimCorpse c
 
 void WorldSession::HandleResurrectResponseOpcode(WorldPackets::Misc::ResurrectResponse const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::RESURRECT))
+    {
+        GetPlayer()->ClearResurrectRequestData();
+        CustomHardcore::EnsureFallenState(*GetPlayer());
+        return;
+    }
+
     if (GetPlayer()->IsAlive())
         return;
 
@@ -646,6 +657,15 @@ void WorldSession::HandleAreaTriggerOpcode(WorldPackets::Misc::AreaTrigger const
         return;
     }
 
+    if (CustomHardcore::IsFallen(*pPlayer) &&
+        (pTrigger->script_id || pTrigger->script_name ||
+         sObjectMgr.GetBattlegroundEntranceTrigger(packet.triggerId) ||
+         sObjectMgr.GetAreaTriggerTeleport(packet.triggerId)))
+    {
+        CustomHardcore::BlockIfFallen(*pPlayer, CustomHardcore::ActionBlock::TELEPORT);
+        return;
+    }
+
     if (pTrigger->script_id || pTrigger->script_name)
         pPlayer->GetMap()->StartAreaTriggerScript(pTrigger, pPlayer);
 
@@ -671,6 +691,12 @@ void WorldSession::HandleAreaTriggerOpcode(WorldPackets::Misc::AreaTrigger const
 
     if (BattlegroundEntranceTrigger const* pBgEntrance = sObjectMgr.GetBattlegroundEntranceTrigger(packet.triggerId))
     {
+        if (CustomHardcore::IsActive(*pPlayer))
+        {
+            pPlayer->GetSession()->SendNotification("硬核角色不能进入战场。");
+            return;
+        }
+
         BattleGround *bg = sBattleGroundMgr.GetBattleGroundTemplate(pBgEntrance->bgTypeId);
         if (!bg)
             return;
@@ -1037,6 +1063,9 @@ void WorldSession::HandleInspectHonorStatsOpcode(WorldPackets::Misc::InspectHono
 
 void WorldSession::HandleTeleportToUnitOpcode(WorldPackets::Misc::TeleportToUnit const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::TELEPORT))
+        return;
+
     if (packet.playerName.length() > MAX_PLAYER_NAME)
         return;
 
@@ -1058,6 +1087,9 @@ void WorldSession::HandleWorldTeleportOpcode(WorldPackets::Misc::WorldTeleport c
         return;
     }
 
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::TELEPORT))
+        return;
+
     if (GetSecurity() >= SEC_ADMINISTRATOR)
         GetPlayer()->TeleportTo(packet.location);
     else
@@ -1077,6 +1109,9 @@ void WorldSession::HandleMoveSetRawPosition(WorldPackets::Misc::MoveSetRawPositi
         sLog.Out(LOG_BASIC, LOG_LVL_DEBUG, "Player '%s' (GUID: %u) in a transfer, ignore setrawpos command.", GetPlayer()->GetName(), GetPlayer()->GetGUIDLow());
         return;
     }
+
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::TELEPORT))
+        return;
 
     if (GetSecurity() >= SEC_ADMINISTRATOR)
         GetPlayer()->NearTeleportTo(packet.location);

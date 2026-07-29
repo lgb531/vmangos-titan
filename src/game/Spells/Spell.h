@@ -201,6 +201,11 @@ class Spell
         // Nostalrius
         void EffectDespawnObject(SpellEffectIndex effIdx);
         void EffectNostalrius(SpellEffectIndex effIdx);
+        void EffectCustomItemAffixReroll(SpellEffectIndex effIdx);
+        void EffectCustomRuneWord(SpellEffectIndex effIdx);
+        void EffectCustomUtilityRune(SpellEffectIndex effIdx);
+        void EffectCustomHoradricCube(SpellEffectIndex effIdx);
+        void EffectCustomItemEquipSpellEnchant(SpellEffectIndex effIdx);
         void HandleAddTargetTriggerAuras();
 
         Spell(Unit* caster, SpellEntry const* info, bool triggered, ObjectGuid originalCasterGUID = ObjectGuid(), SpellEntry const* triggeredBy = nullptr, Unit* victim = nullptr, SpellEntry const* triggeredByParent = nullptr);
@@ -389,6 +394,10 @@ class Spell
         bool m_autoRepeat = false;
         bool m_delayed = false;
         bool m_successCast = false;
+        bool m_customItemAffixRerollSucceeded = false;
+        bool m_customRuneWordSucceeded = false;
+        bool m_customUtilityRuneSucceeded = false;
+        bool m_customItemEquipSpellEnchantSucceeded = false;
         bool m_channeled = false;
         bool m_isChannelingVisual = false;                  // For summoning ritual helpers visual spell
                                                             // no effect handled, only channel start/update is sent

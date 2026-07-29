@@ -21,6 +21,7 @@
 
 #include <unordered_map>
 #include <cmath>
+#include <cstring>
 #include <sstream>
 
 #include "Player.h"
@@ -59,6 +60,10 @@
 #include "BattleGroundAV.h"
 #include "BattleGroundMgr.h"
 #include "Chat.h"
+#include "CustomHappyHours.h"
+#include "CustomHardcore.h"
+#include "CustomItemAffixMgr.h"
+#include "CustomTitanShard.h"
 #include "Database/DatabaseImpl.h"
 #include "Spell.h"
 #include "SpellModifier.h"
@@ -105,12 +110,137 @@
 
 static uint32 copseReclaimDelay[MAX_DEATH_COUNT] = { 30, 60, 120 };
 
+namespace
+{
+    constexpr uint32 RIDING_TRAINING_LEVEL = 20;
+    constexpr uint32 RIDING_APPRENTICE_SPELL = 33388;
+    constexpr uint32 RIDING_JOURNEYMAN_SPELL = 33391;
+
+    struct RidingTrainingMailInfo
+    {
+        uint8 race;
+        uint32 itemId;
+        uint32 questId;
+        uint32 senderEntry;
+        char const* subject;
+        char const* body;
+    };
+
+    RidingTrainingMailInfo const sRidingTrainingMailInfo[] =
+    {
+        { RACE_HUMAN, 46875, 14079, 4732, "骑术训练",
+          "你好，$n：$B$B我写下这封信，是想告诉你：你已经到了可以开始学习骑术的时候。若你愿意踏上这一步，请带上随信附上的骑术训练手册，来暴风城东边大道旁的东谷伐木场找我。$B$B我会为你完成基础骑术训练。这次训练不收取费用；你只需要带上耐心和勇气。$B$B兰达尔·亨特" },
+        { RACE_NIGHTELF, 46876, 14085, 4753, "骑术训练",
+          "愿好运伴随你，$n。$B$B我写下这封信，是想告诉你：你已经到了可以开始学习骑术的时候。若你愿意踏上这一步，请带上随信附上的骑术训练手册，来达纳苏斯塞纳里奥区找我。$B$B我会为你完成基础骑术训练。这次训练不收取费用；真正的考验，是你能否稳稳地驾驭自己的道路。$B$B愿你一路平安，贾萨姆" },
+        { RACE_DWARF, 46877, 14083, 4772, "骑术训练",
+          "嘿，$n！想学习骑术吗？那就带上随信附上的骑术训练手册，到铁炉堡东边大道旁的冻石农场来找我。$B$B我会为你安排基础骑术训练，不收取费用。等你能稳稳坐上山羊背，我们就算正式开始了。$B$B- 奥萨姆·铁角" },
+        { RACE_GNOME, 46878, 14084, 7954, "骑术训练",
+          "你好，$n！想让脚下的路变短一点吗？那就带上随信附上的骑术训练手册，到卡拉诺斯东北方的钢架补给站来找米莉和我。$B$B我会帮你完成基础骑术训练，不收取费用。机械陆行鸟的脾气不小，但只要掌握诀窍，它会是可靠的伙伴。$B$B盼着见到你，宾吉·羽哨" },
+        { RACE_ORC, 46880, 14086, 4752, "骑术训练",
+          "力量与荣耀，$n。$B$B我是奥格瑞玛的骑术训练师。若你想学习骑术，就带上随信附上的骑术训练手册，来荣誉谷找我。$B$B我会为你完成基础骑术训练，不收取费用。能否驾驭座狼，靠的是纪律、胆量，以及不要在它面前露怯。$B$B- 基尔达" },
+        { RACE_TAUREN, 46884, 14087, 3690, "骑术训练",
+          "向你致意，勇敢的$n。$B$B我写信是想告诉你：你已经到了可以开始学习骑术的时候。若你愿意接受训练，请带上随信附上的骑术训练手册，来血蹄村找我。$B$B我会为你完成基础骑术训练，不收取费用。道路很长，但懂得与科多兽同行的人，脚步从不会孤单。$B$B一路顺风，卡尔·雷歌" },
+        { RACE_TROLL, 46883, 14088, 7953, "骑术训练",
+          "你想骑得更快，$n？那就带上随信附上的骑术训练手册，来森金村找我。$B$B我会教你基础骑术，不收金币。记住，手要稳，眼要快，还要离巫毒远一点！$B$B克萨尔迪" },
+        { RACE_UNDEAD, 46881, 14089, 4773, "骑术训练",
+          "你好，$n：$B$B我写信是想告诉你：你已经到了可以开始学习骑术的时候。若你愿意接受训练，请带上随信附上的骑术训练手册，来提瑞斯法林地的布瑞尔找我。$B$B我会为你完成基础骑术训练，不收取费用。我们已经失去过太多，至少不该再把时间浪费在漫长的步行上。$B$B维尔玛·瓦纳姆" },
+    };
+
+    RidingTrainingMailInfo const* GetRidingTrainingMailInfo(uint8 race)
+    {
+        for (RidingTrainingMailInfo const& info : sRidingTrainingMailInfo)
+            if (info.race == race)
+                return &info;
+
+        return nullptr;
+    }
+
+    void ReplaceRidingMailPlayerName(std::string& body, char const* name)
+    {
+        std::string::size_type pos = 0;
+        while ((pos = body.find("$n", pos)) != std::string::npos)
+        {
+            body.replace(pos, 2, name);
+            pos += std::strlen(name);
+        }
+    }
+
+    void SendRidingTrainingMailIfNeeded(Player& player)
+    {
+        if (player.GetLevel() < RIDING_TRAINING_LEVEL)
+            return;
+
+        if (player.HasSpell(RIDING_APPRENTICE_SPELL) || player.HasSpell(RIDING_JOURNEYMAN_SPELL))
+            return;
+
+        RidingTrainingMailInfo const* info = GetRidingTrainingMailInfo(player.GetRace());
+        if (!info)
+            return;
+
+        if (CharacterDatabase.PQuery("SELECT 1 FROM `character_riding_training_mail` WHERE `guid` = %u LIMIT 1",
+                                     player.GetGUIDLow()))
+            return;
+
+        Item* item = Item::CreateItem(info->itemId, 1, player.GetObjectGuid());
+        if (!item)
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "Failed to create riding training manual %u for player %s (%u).",
+                     info->itemId, player.GetName(), player.GetGUIDLow());
+            return;
+        }
+
+        item->SaveToDB();
+
+        std::string body(info->body);
+        ReplaceRidingMailPlayerName(body, player.GetName());
+
+        MailDraft(info->subject, body)
+            .AddItem(item)
+            .SendMailTo(&player, MailSender(MAIL_CREATURE, info->senderEntry), MAIL_CHECK_MASK_HAS_BODY);
+
+        CharacterDatabase.PExecute("INSERT IGNORE INTO `character_riding_training_mail` "
+                                   "(`guid`, `race`, `item`, `quest`, `sent_at`) "
+                                   "VALUES (%u, %u, %u, %u, " UI64FMTD ")",
+                                   player.GetGUIDLow(), uint32(info->race), info->itemId, info->questId,
+                                   uint64(time(nullptr)));
+    }
+
+    bool TryApplyDiabloAffixesToNewItem(Player& owner, Item& item)
+    {
+        ItemPrototype const* proto = item.GetProto();
+        if (!proto || item.GetCount() != 1 || !sCustomItemAffixMgr.IsEnabled() ||
+            !sCustomItemAffixMgr.CanGenerateFor(*proto))
+            return false;
+
+        CustomItemAffixResult const affixResult = sCustomItemAffixMgr.GenerateAffixes(*proto);
+        if (affixResult.affixes.empty())
+            return false;
+
+        // 新物品入包/装备前默认槽位可能是 0，需先标记为未分配，避免被误判为已装备。
+        item.SetSlot(NULL_SLOT);
+        if (!sCustomItemAffixMgr.ApplyAffixes(item, affixResult))
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "Diablo affix auto roll failed for player %s, item %u.",
+                     owner.GetName(), item.GetEntry());
+            return false;
+        }
+
+        sLog.Out(LOG_BASIC, LOG_LVL_DETAIL,
+                 "Diablo affix auto rolled item %u for player %s with %u/%u affixes (budget %u/%u).",
+                 item.GetEntry(), owner.GetName(), uint32(affixResult.affixes.size()),
+                 affixResult.requestedCount, affixResult.rolledBudget, affixResult.totalBudget);
+        return true;
+    }
+}
+
 //== Player ====================================================
 
 Player::Player(WorldSession* session) : Unit(),
     m_mover(this), m_camera(this), m_reputationMgr(this), m_saveDisabled(false), m_enableInstanceSwitch(true),
     m_currentTicketCounter(0), m_repopAtGraveyardPending(false), m_knownLanguagesMask(0),
-    m_honorMgr(this), m_personalXpRate(-1.0f), m_isStandUpScheduled(false), m_foodEmoteTimer(0)
+    m_honorMgr(this), m_titanShards(0), m_personalXpRate(-1.0f), m_isStandUpScheduled(false), m_foodEmoteTimer(0)
 {
     m_objectType |= TYPEMASK_PLAYER;
     m_objectTypeId = TYPEID_PLAYER;
@@ -314,6 +444,8 @@ Player::~Player()
 
 void Player::CleanupsBeforeDelete()
 {
+    CustomHardcore::UnloadState(*this);
+
     if (m_uint32Values)                                     // only for fully created Object
     {
         TradeCancel(false);
@@ -757,7 +889,10 @@ uint32 Player::EnvironmentalDamage(EnvironmentalDamageType type, uint32 damage)
 
     SendEnvironmentalDamageLog(type, damage, absorb, resist);
 
+    CustomHardcore::SetPendingEnvironmentalDeath(*this, type);
     damage = DealDamage(this, damage, nullptr, SELF_DAMAGE, SPELL_SCHOOL_MASK_NORMAL, nullptr, false);
+    if (IsAlive())
+        CustomHardcore::ClearPendingEnvironmentalDeath(*this);
 
     // DealDamage not apply item durability loss at self damage
     // Confirmed on classic that dying from lava, fatigue and
@@ -1293,12 +1428,13 @@ void Player::Update(uint32 update_diff, uint32 p_time)
     if (GetDeathState() == CORPSE)
 #endif
     {
-        if (p_time >= m_deathTimer)
+        bool const fallenHardcore = CustomHardcore::IsFallen(*this);
+        if (!fallenHardcore && p_time >= m_deathTimer)
         {
             BuildPlayerRepop();
             ScheduleRepopAtGraveyard();
         }
-        else
+        else if (!fallenHardcore)
             m_deathTimer -= p_time;
     }
 
@@ -1539,9 +1675,13 @@ void Player::SetDeathState(DeathState s)
         ressSpellId = GetResurrectionSpellId();
 #endif
 
-        // passive spell
-        if (!ressSpellId)
-            ressSpellId = SelectResurrectionSpellId();
+        // 硬核角色死亡后没有任何自复活入口，也不显示自复活按钮。
+        if (!CustomHardcore::IsActive(*this))
+        {
+            // passive spell
+            if (!ressSpellId)
+                ressSpellId = SelectResurrectionSpellId();
+        }
 
         if (m_zoneScript)
             m_zoneScript->OnPlayerDeath(this);
@@ -1850,6 +1990,13 @@ bool Player::TeleportTo(uint32 mapId, float x, float y, float z, float orientati
     if (!MapManager::IsValidMapCoord(mapId, x, y, z, orientation))
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "TeleportTo: invalid map %d or absent instance template.", mapId);
+        return false;
+    }
+
+    if (CustomHardcore::IsFallen(*this) && !(options & TELE_TO_HARDCORE_REPOP))
+    {
+        CustomHardcore::BlockIfFallen(*this, CustomHardcore::ActionBlock::TELEPORT);
+        CustomHardcore::EnsureFallenState(*this);
         return false;
     }
 
@@ -3054,6 +3201,9 @@ void Player::GiveXP(uint32 xp, Unit const* victim)
     if (GetPersonalXpRate() >= 0.0f)
         xp *= GetPersonalXpRate();
 
+    if (CustomHappyHours::HasBonus(*this))
+        xp *= 2;
+
     if (xp < 1)
         return;
 
@@ -3099,6 +3249,7 @@ void Player::GiveLevel(uint32 level)
     if (level == GetLevel())
         return;
 
+    uint32 const oldLevel = GetLevel();
     uint32 numInstanceMembers = 0;
     uint32 numGroupMembers = 0;
 
@@ -3248,6 +3399,11 @@ void Player::GiveLevel(uint32 level)
     // update level to hunter/summon pet
     if (Pet* pet = GetPet())
         pet->SynchronizeLevelWithOwner();
+
+    CustomHardcore::OnLevelChanged(*this);
+
+    if (oldLevel < RIDING_TRAINING_LEVEL && level >= RIDING_TRAINING_LEVEL)
+        SendRidingTrainingMailIfNeeded(*this);
 }
 
 void Player::UpdateFreeTalentPoints(bool resetIfNeed)
@@ -4529,7 +4685,9 @@ void Player::DeleteFromDB(ObjectGuid playerGuid, uint32 accountId, bool updateRe
             CharacterDatabase.PExecute("DELETE FROM `mail_items` WHERE `receiver_guid` = '%u'", lowGuid);
             CharacterDatabase.PExecute("DELETE FROM `character_pet` WHERE `owner_guid` = '%u'", lowGuid);
             CharacterDatabase.PExecute("DELETE FROM `guild_eventlog` WHERE `player_guid1` = '%u' OR `player_guid2` = '%u'", lowGuid, lowGuid);
+            CharacterDatabase.PExecute("DELETE FROM `character_hardcore` WHERE `guid` = '%u'", lowGuid);
             CharacterDatabase.CommitTransaction();
+            CustomHardcore::DeleteState(lowGuid);
             break;
         }
         // The character gets unlinked from the account, the name gets freed up and appears as deleted ingame
@@ -4636,8 +4794,10 @@ void Player::RemoveGhostForm()
 */
 void Player::BuildPlayerRepop()
 {
+    bool const fallenHardcore = CustomHardcore::IsFallen(*this);
+
     // Waiting to Resurrect (probably redundant cast, yet to check thoroughly)
-    if (InBattleGround())
+    if (!fallenHardcore && InBattleGround())
         CastSpell(this, 2584, true);
 
     //this is spirit release confirm?
@@ -4674,7 +4834,8 @@ void Player::BuildPlayerRepop()
     // BG - remove insignia related
     RemoveFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_SKINNABLE);
 
-    SendCorpseReclaimDelay();
+    if (!fallenHardcore)
+        SendCorpseReclaimDelay();
 
     // to prevent cheating
     corpse->ResetGhostTime();
@@ -4685,10 +4846,22 @@ void Player::BuildPlayerRepop()
     // stop countdown until repop
     m_deathTimer = 0;
     SetDeathState(DEAD);
+
+    if (fallenHardcore)
+        SpawnCorpseBones();
 }
 
 void Player::ResurrectPlayer(float restore_percent, bool applySickness)
 {
+    if (CustomHardcore::IsFallen(*this))
+    {
+        // 硬核阵亡必须挡住所有普通复活路径，包括 GM 命令、灵魂医者、灵魂石和脚本复活。
+        InterruptSpellsCastedOnMe(false, true);
+        CustomHardcore::BlockIfFallen(*this, CustomHardcore::ActionBlock::RESURRECT);
+        CustomHardcore::EnsureFallenState(*this);
+        return;
+    }
+
     // Interrupt resurrect spells
     InterruptSpellsCastedOnMe(false, true);
 
@@ -4750,17 +4923,20 @@ void Player::ResurrectPlayer(float restore_percent, bool applySickness)
 
 void Player::KillPlayer()
 {
+    bool const fallenHardcore = CustomHardcore::IsFallen(*this);
     SetDeathState(CORPSE);
     //SetFlag(UNIT_FIELD_FLAGS, UNIT_FLAG_NOT_IN_PVP);
 
     SetUInt32Value(UNIT_DYNAMIC_FLAGS, UNIT_DYNFLAG_NONE);
-    ApplyModByteFlag(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_FLAGS, PLAYER_FIELD_BYTE_RELEASE_TIMER, !sMapStorage.LookupEntry<MapEntry>(GetMapId())->Instanceable());
+    ApplyModByteFlag(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_FLAGS, PLAYER_FIELD_BYTE_RELEASE_TIMER,
+                     !fallenHardcore && !sMapStorage.LookupEntry<MapEntry>(GetMapId())->Instanceable());
 
     // 6 minutes until repop at graveyard
     m_deathTimer = CORPSE_REPOP_TIME;
     GetCheatData()->OnDeath();
 
-    UpdateCorpseReclaimDelay();                             // dependent at use SetDeathPvP() call before kill
+    if (!fallenHardcore)
+        UpdateCorpseReclaimDelay();                         // dependent at use SetDeathPvP() call before kill
 
     // don't create corpse at this moment, player might be falling
 
@@ -5041,6 +5217,12 @@ void Player::RepopAtGraveyard()
 {
     // note: this can be called also when the player is alive
     // for example from WorldSession::HandleMovementOpcodes
+    bool const fallenHardcore = CustomHardcore::IsFallen(*this);
+    if (fallenHardcore && IsAlive())
+    {
+        CustomHardcore::EnsureFallenState(*this);
+        return;
+    }
 
     m_repopAtGraveyardPending = false;
     WorldSafeLocsEntry const* pClosestGrave = nullptr;
@@ -5071,7 +5253,8 @@ void Player::RepopAtGraveyard()
     if (IsAlive())
     {
         if (pClosestGrave)
-            TeleportTo(pClosestGrave->map_id, pClosestGrave->x, pClosestGrave->y, pClosestGrave->z, orientation, TELE_TO_NOT_UNSUMMON_PET, std::move(recover));
+            TeleportTo(pClosestGrave->map_id, pClosestGrave->x, pClosestGrave->y, pClosestGrave->z, orientation,
+                       TELE_TO_NOT_UNSUMMON_PET | (fallenHardcore ? TELE_TO_HARDCORE_REPOP : 0), std::move(recover));
     }
     else
     {
@@ -5083,9 +5266,11 @@ void Player::RepopAtGraveyard()
             if (GetTransport())
             {
                 GetTransport()->RemovePassenger(this);
-                ResurrectPlayer(1.0f);
+                if (!fallenHardcore)
+                    ResurrectPlayer(1.0f);
             }
-            TeleportTo(pClosestGrave->map_id, pClosestGrave->x, pClosestGrave->y, pClosestGrave->z, orientation, TELE_TO_NOT_UNSUMMON_PET, std::move(recover));
+            TeleportTo(pClosestGrave->map_id, pClosestGrave->x, pClosestGrave->y, pClosestGrave->z, orientation,
+                       TELE_TO_NOT_UNSUMMON_PET | (fallenHardcore ? TELE_TO_HARDCORE_REPOP : 0), std::move(recover));
         }
 
         // Fix invisible spirit healer if you die close to graveyard.
@@ -5322,25 +5507,36 @@ bool Player::UpdateGatherSkill(uint32 skillId, uint32 skillValue, uint32 redLeve
     }
 
     uint32 gatheringSkillGain = sWorld.getConfig(CONFIG_UINT32_SKILL_GAIN_GATHERING);
+    bool gained = false;
 
     // For skinning and Mining chance decrease with level. 1-74 - no decrease, 75-149 - 2 times, 225-299 - 8 times
     switch (skillId)
     {
         case SKILL_HERBALISM:
         case SKILL_LOCKPICKING:
-            return UpdateSkillPro(skillId, SkillGainChance(skillValue, redLevel + 100, redLevel + 50, redLevel + 25) * multiplicator, gatheringSkillGain);
+            gained = UpdateSkillPro(skillId, SkillGainChance(skillValue, redLevel + 100, redLevel + 50, redLevel + 25) * multiplicator, gatheringSkillGain);
+            break;
         case SKILL_SKINNING:
             if (sWorld.getConfig(CONFIG_UINT32_SKILL_CHANCE_SKINNING_STEPS) == 0)
-                return UpdateSkillPro(skillId, SkillGainChance(skillValue, redLevel + 100, redLevel + 50, redLevel + 25) * multiplicator, gatheringSkillGain);
+                gained = UpdateSkillPro(skillId, SkillGainChance(skillValue, redLevel + 100, redLevel + 50, redLevel + 25) * multiplicator, gatheringSkillGain);
             else
-                return UpdateSkillPro(skillId, (SkillGainChance(skillValue, redLevel + 100, redLevel + 50, redLevel + 25) * multiplicator) >> (skillValue / sWorld.getConfig(CONFIG_UINT32_SKILL_CHANCE_SKINNING_STEPS)), gatheringSkillGain);
+                gained = UpdateSkillPro(skillId, (SkillGainChance(skillValue, redLevel + 100, redLevel + 50, redLevel + 25) * multiplicator) >> (skillValue / sWorld.getConfig(CONFIG_UINT32_SKILL_CHANCE_SKINNING_STEPS)), gatheringSkillGain);
+            break;
         case SKILL_MINING:
             if (sWorld.getConfig(CONFIG_UINT32_SKILL_CHANCE_MINING_STEPS) == 0)
-                return UpdateSkillPro(skillId, SkillGainChance(skillValue, redLevel + 100, redLevel + 50, redLevel + 25) * multiplicator, gatheringSkillGain);
+                gained = UpdateSkillPro(skillId, SkillGainChance(skillValue, redLevel + 100, redLevel + 50, redLevel + 25) * multiplicator, gatheringSkillGain);
             else
-                return UpdateSkillPro(skillId, (SkillGainChance(skillValue, redLevel + 100, redLevel + 50, redLevel + 25) * multiplicator) >> (skillValue / sWorld.getConfig(CONFIG_UINT32_SKILL_CHANCE_MINING_STEPS)), gatheringSkillGain);
+                gained = UpdateSkillPro(skillId, (SkillGainChance(skillValue, redLevel + 100, redLevel + 50, redLevel + 25) * multiplicator) >> (skillValue / sWorld.getConfig(CONFIG_UINT32_SKILL_CHANCE_MINING_STEPS)), gatheringSkillGain);
+            break;
+        default:
+            return false;
     }
-    return false;
+
+    // 采矿/采药/剥皮：泰坦碎片概率奖励（按节点 reqSkill/redLevel 缩放）；与是否本次涨点无关
+    if (skillId == SKILL_MINING || skillId == SKILL_HERBALISM || skillId == SKILL_SKINNING)
+        CustomTitanShard::OnGatherSkill(*this, skillId, redLevel);
+
+    return gained;
 }
 
 bool Player::UpdateFishingSkill()
@@ -6673,15 +6869,14 @@ void Player::UpdateZone(uint32 newZone, uint32 newArea)
     // zone changed, so area changed as well, update it
     UpdateArea(newArea);
 
-    // in PvP, any not controlled zone (except zone->team == 6, default case)
-    // in PvE, only opposition team capital
+    // PVE 服进入敌对阵营区域不主动插旗；主动攻击仍由战斗路径触发 PVP。
     switch (zoneEntry->Team)
     {
         case AREATEAM_ALLY:
-            pvpInfo.inPvPEnforcedArea = GetTeam() != ALLIANCE && (sWorld.IsPvPRealm() || zoneEntry->Flags & AREA_FLAG_CAPITAL);
+            pvpInfo.inPvPEnforcedArea = GetTeam() != ALLIANCE && sWorld.IsPvPRealm();
             break;
         case AREATEAM_HORDE:
-            pvpInfo.inPvPEnforcedArea = GetTeam() != HORDE && (sWorld.IsPvPRealm() || zoneEntry->Flags & AREA_FLAG_CAPITAL);
+            pvpInfo.inPvPEnforcedArea = GetTeam() != HORDE && sWorld.IsPvPRealm();
             break;
         case AREATEAM_NONE:
             // overwrite for battlegrounds, maybe batter some zone flags but current known not 100% fit to this
@@ -7676,6 +7871,12 @@ void Player::SendLootError(ObjectGuid guid, LootError error) const
 
 void Player::SendLoot(ObjectGuid guid, LootType lootType, Player const* pVictim)
 {
+    if (CustomHardcore::BlockIfFallen(*this, CustomHardcore::ActionBlock::LOOT))
+    {
+        SendLootRelease(guid);
+        return;
+    }
+
     // Nostalrius : loot disabled per map
     if (Map* myMap = FindMap())
     {
@@ -10247,7 +10448,8 @@ Item* Player::StoreNewItem(ItemPosCountVec const& dest, uint32 item, bool update
     if (pItem)
     {
         ItemAddedQuestCheck(item, count);
-        if (randomPropertyId)
+        bool const appliedDiabloAffixes = TryApplyDiabloAffixesToNewItem(*this, *pItem);
+        if (!appliedDiabloAffixes && randomPropertyId)
             pItem->SetItemRandomProperties(randomPropertyId);
         pItem = StoreItem(dest, pItem, update);
     }
@@ -10387,6 +10589,7 @@ Item* Player::EquipNewItem(uint16 pos, uint32 item, bool update)
     if (Item* pItem = Item::CreateItem(item, 1, GetObjectGuid()))
     {
         ItemAddedQuestCheck(item, 1);
+        TryApplyDiabloAffixesToNewItem(*this, *pItem);
         return EquipItem(pos, pItem, update);
     }
 
@@ -13265,6 +13468,9 @@ void Player::RewardQuest(Quest const* pQuest, uint32 reward, WorldObject* questE
     if (announce)
         SendQuestReward(pQuest, xp);
 
+    // 泰坦碎片：按任务等级奖励到独立角色余额。
+    CustomTitanShard::OnQuestRewarded(*this, pQuest, questEnder);
+
     bool handled = false;
 
     switch (questEnder->GetTypeId())
@@ -14715,6 +14921,8 @@ bool Player::LoadFromDB(ObjectGuid guid, SqlQueryHolder* holder)
     // overwrite possible wrong/corrupted guid
     SetGuidValue(OBJECT_FIELD_GUID, guid);
 
+    CustomHardcore::LoadState(*this);
+
     // Phasing
     SetWorldMask(fields[55].GetUInt32());
 
@@ -15237,11 +15445,19 @@ bool Player::LoadFromDB(ObjectGuid guid, SqlQueryHolder* holder)
     if ((extraflags & PLAYER_EXTRA_CITY_PROTECTOR) && sWorld.getConfig(CONFIG_BOOL_ENABLE_CITY_PROTECTOR))
         SetCityTitle();
 
-    sBattleGroundMgr.PlayerLoggedIn(this); // Add to BG queue if needed
+    if (CustomHardcore::IsFallen(*this))
+        CustomHardcore::EnsureFallenState(*this);
+    CustomHardcore::RefreshStatusAura(*this);
+    CustomHappyHours::RefreshAura(*this);
+
+    if (!CustomHardcore::IsActive(*this))
+        sBattleGroundMgr.PlayerLoggedIn(this); // Add to BG queue if needed
     CreatePacketBroadcaster();
 
     if (sWorld.GetWowPatch() >= WOW_PATCH_112 && !HasCharacterFlag(CHARACTER_FLAG_MOUNT_UPGRADED))
         UpdateOldRidingSkillToNew(hasEpicMount);
+
+    SendRidingTrainingMailIfNeeded(*this);
 
     return true;
 }
@@ -15337,6 +15553,9 @@ void Player::SendPacketsAtRelogin()
 
 bool Player::IsAllowedToLoot(Creature const* creature)
 {
+    if (CustomHardcore::BlockIfFallen(*this, CustomHardcore::ActionBlock::LOOT))
+        return false;
+
     if (!creature->IsDead())
         return false;
 
@@ -15514,6 +15733,13 @@ void Player::LoadCorpse()
         sObjectAccessor.ConvertCorpseForPlayer(GetObjectGuid());
     else
     {
+        if (CustomHardcore::IsFallen(*this))
+        {
+            SpawnCorpseBones();
+            CustomHardcore::EnsureFallenState(*this);
+            return;
+        }
+
         if (Corpse* corpse = GetCorpse())
             ApplyModByteFlag(PLAYER_FIELD_BYTES, PLAYER_FIELD_BYTES_OFFSET_FLAGS, PLAYER_FIELD_BYTE_RELEASE_TIMER, corpse && !sMapStorage.LookupEntry<MapEntry>(corpse->GetMapId())->Instanceable());
         else
@@ -18468,7 +18694,10 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
     VendorItemData const* vItems = pCreature->GetVendorItems();
     VendorItemData const* tItems = pCreature->GetVendorTemplateItems();
 
-    if ((!vItems || vItems->Empty()) && (!tItems || tItems->Empty()))
+    uint32 shardCost = 0;
+    bool const isShardItem = CustomTitanShard::GetVendorItemCost(pCreature->GetEntry(), item, shardCost);
+
+    if ((!vItems || vItems->Empty()) && (!tItems || tItems->Empty()) && !isShardItem)
     {
         SendBuyError(BUY_ERR_CANT_FIND_ITEM, pCreature, item, 0);
         return false;
@@ -18485,13 +18714,17 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
         vendorslot = tItems ? tItems->FindItemSlot(item) + vCount : tCount + vCount;
     }
 
-    if (vendorslot >= vCount + tCount)
+    bool const isClassicVendorItem = vendorslot < vCount + tCount;
+    if (!isClassicVendorItem && !isShardItem)
     {
         SendBuyError(BUY_ERR_CANT_FIND_ITEM, pCreature, item, 0);
         return false;
     }
 
-    VendorItem const* crItem = vendorslot < vCount ? vItems->GetItem(vendorslot) : tItems->GetItem(vendorslot - vCount);
+    VendorItem shardVendorItem(item, 0, 0, 0, 0);
+    VendorItem const* crItem = isClassicVendorItem ?
+        (vendorslot < vCount ? vItems->GetItem(vendorslot) : tItems->GetItem(vendorslot - vCount)) :
+        &shardVendorItem;
     if (!crItem || crItem->item != item || !IsVendorItemVisible(pCreature, crItem, pProto))
     {
         SendBuyError(BUY_ERR_CANT_FIND_ITEM, pCreature, item, 0);
@@ -18531,12 +18764,21 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
     }
 
     // Visibility, including vendor conditions, was validated above.
-    uint32 price  = pProto->BuyPrice * count;
+    uint32 price = isShardItem ? shardCost * count : pProto->BuyPrice * count;
+    if (!isShardItem)
+        price = uint32(price * GetReputationPriceDiscount(pCreature) + 0.5f);
 
-    // reputation discount
-    price = uint32(price * GetReputationPriceDiscount(pCreature) + 0.5f);
-
-    if (GetMoney() < price)
+    if (isShardItem)
+    {
+        if (CustomTitanShard::GetBalance(*this) < price)
+        {
+            SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, pCreature, item, 0);
+            if (WorldSession* session = GetSession())
+                session->SendNotification("泰坦碎片不足：需要 %u，当前 %u。", price, CustomTitanShard::GetBalance(*this));
+            return false;
+        }
+    }
+    else if (GetMoney() < price)
     {
         SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, pCreature, item, 0);
         return false;
@@ -18554,7 +18796,16 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
             return false;
         }
 
-        LogModifyMoney(-int32(price), "BuyItem", vendorGuid, item);
+        if (isShardItem)
+        {
+            if (!CustomTitanShard::Spend(*this, price, "VendorBuy", item))
+            {
+                SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, pCreature, item, 0);
+                return false;
+            }
+        }
+        else
+            LogModifyMoney(-int32(price), "BuyItem", vendorGuid, item);
 
         pItem = StoreNewItem(dest, item, true, Item::GenerateItemRandomPropertyId(item));
     }
@@ -18574,7 +18825,16 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
             return false;
         }
 
-        LogModifyMoney(-int32(price), "BuyItem", vendorGuid, item);
+        if (isShardItem)
+        {
+            if (!CustomTitanShard::Spend(*this, price, "VendorBuy", item))
+            {
+                SendBuyError(BUY_ERR_NOT_ENOUGHT_MONEY, pCreature, item, 0);
+                return false;
+            }
+        }
+        else
+            LogModifyMoney(-int32(price), "BuyItem", vendorGuid, item);
 
         pItem = EquipNewItem(dest, item, true);
 
@@ -18595,12 +18855,42 @@ bool Player::BuyItemFromVendor(ObjectGuid vendorGuid, uint32 item, uint8 count, 
     // SMSG_LIST_INVENTORY numbers only visible rows. Report that same
     // compact slot so the client updates the item it just purchased.
     uint32 clientVendorSlot = 0;
-    for (size_t i = 0; i <= vendorslot; ++i)
+    if (isClassicVendorItem)
     {
-        VendorItem const* listedItem = i < vCount ? vItems->GetItem(i) : tItems->GetItem(i - vCount);
-        ItemPrototype const* listedProto = listedItem ? sObjectMgr.GetItemPrototype(listedItem->item) : nullptr;
-        if (IsVendorItemVisible(pCreature, listedItem, listedProto))
+        for (size_t i = 0; i <= vendorslot; ++i)
+        {
+            VendorItem const* listedItem = i < vCount ? vItems->GetItem(i) : tItems->GetItem(i - vCount);
+            ItemPrototype const* listedProto = listedItem ? sObjectMgr.GetItemPrototype(listedItem->item) : nullptr;
+            if (IsVendorItemVisible(pCreature, listedItem, listedProto))
+                ++clientVendorSlot;
+        }
+    }
+    else if (CustomTitanShard::VendorShardItemList const* shardItems = CustomTitanShard::GetVendorItems(pCreature->GetEntry()))
+    {
+        for (size_t i = 0; i < vCount + tCount; ++i)
+        {
+            VendorItem const* listedItem = i < vCount ? vItems->GetItem(i) : tItems->GetItem(i - vCount);
+            ItemPrototype const* listedProto = listedItem ? sObjectMgr.GetItemPrototype(listedItem->item) : nullptr;
+            if (IsVendorItemVisible(pCreature, listedItem, listedProto))
+                ++clientVendorSlot;
+        }
+
+        for (CustomTitanShard::VendorShardItem const& shardItem : *shardItems)
+        {
+            bool const alreadyInClassicList =
+                (vItems && vItems->FindItem(shardItem.itemEntry)) || (tItems && tItems->FindItem(shardItem.itemEntry));
+            if (alreadyInClassicList)
+                continue;
+
+            ItemPrototype const* listedProto = sObjectMgr.GetItemPrototype(shardItem.itemEntry);
+            VendorItem listedItem(shardItem.itemEntry, 0, 0, 0, 0);
+            if (!IsVendorItemVisible(pCreature, &listedItem, listedProto))
+                continue;
+
             ++clientVendorSlot;
+            if (shardItem.itemEntry == item)
+                break;
+        }
     }
 
     auto packet = std::make_unique<WorldPackets::Item::BuyItemResponse>();
@@ -19281,6 +19571,9 @@ void Player::SendInitialPacketsAfterAddToMap(bool login)
 
     SendEnchantmentDurations();                             // must be after add to map
     SendItemDurations();                                    // must be after add to map
+
+    CustomHardcore::RefreshStatusAura(*this, true);
+    CustomHappyHours::RefreshAura(*this, true);
 }
 
 void Player::SendUpdateToOutOfRangeGroupMembers()
@@ -19744,6 +20037,12 @@ void Player::SummonIfPossible(bool agree)
         return;
     }
 
+    if (CustomHardcore::BlockIfFallen(*this, CustomHardcore::ActionBlock::SUMMON))
+    {
+        m_summon_expire = 0;
+        return;
+    }
+
     // expire and auto declined
     if (m_summon_expire < time(nullptr))
         return;
@@ -20156,6 +20455,13 @@ uint32 Player::GetBaseWeaponSkillValue(WeaponAttackType attType) const
 
 void Player::ResurrectUsingRequestData()
 {
+    if (CustomHardcore::BlockIfFallen(*this, CustomHardcore::ActionBlock::RESURRECT))
+    {
+        ClearResurrectRequestData();
+        CustomHardcore::EnsureFallenState(*this);
+        return;
+    }
+
     // Teleport before resurrecting by player, otherwise the player might get attacked from creatures near his corpse
     if (m_resurrectData.resurrectorGuid.IsPlayer())
     {
@@ -20311,6 +20617,9 @@ void Player::UpdateCorpseReclaimDelay()
 
 void Player::SendCorpseReclaimDelay(bool load) const
 {
+    if (CustomHardcore::IsFallen(*this))
+        return;
+
     Corpse* corpse = GetCorpse();
     if (!corpse)
         return;
@@ -20560,6 +20869,9 @@ bool Player::CanUseBattleGroundObject() const
 
 void Player::AutoStoreLoot(Loot& loot, bool broadcast, uint8 bag, uint8 slot)
 {
+    if (CustomHardcore::BlockIfFallen(*this, CustomHardcore::ActionBlock::LOOT))
+        return;
+
     uint32 maxSlot = loot.GetMaxSlotInLootFor(GetGUIDLow());
     for (uint32 i = 0; i < maxSlot; ++i)
     {
@@ -21882,6 +22194,9 @@ std::string Player::GetShortDescription() const
 
 void Player::LootMoney(int32 money, Loot* loot)
 {
+    if (CustomHardcore::BlockIfFallen(*this, CustomHardcore::ActionBlock::LOOT))
+        return;
+
 #if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_7_1
     if (HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_NO_PLAY_TIME))
         return;

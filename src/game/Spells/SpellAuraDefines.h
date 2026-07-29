@@ -329,7 +329,11 @@ enum AuraType
     SPELL_AURA_USE_NORMAL_MOVEMENT_SPEED = 191,
     // Nostalrius
     SPELL_AURA_AURA_SPELL = 192, // Ajoute les auras d'un sort tant que cet aura est actif.
-    TOTAL_AURAS=193
+    // 旧 V15 暗黑自定义 aura。当前只启用 MF，193/194 继续由暗黑附魔校验拒绝。
+    SPELL_AURA_DIABLO_ARMOR_MASTERY = 193,
+    SPELL_AURA_DIABLO_DUAL_WIELD_MASTERY = 194,
+    SPELL_AURA_DIABLO_MAGIC_FIND = 195,
+    TOTAL_AURAS=196
 };
 
 enum AreaAuraType

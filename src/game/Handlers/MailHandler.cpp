@@ -26,6 +26,7 @@
  */
 
 #include "Mail.h"
+#include "CustomHardcore.h"
 #include "Language.h"
 #include "Log.h"
 #include "ObjectGuid.h"
@@ -128,6 +129,12 @@ public:
  */
 void WorldSession::HandleSendMail(WorldPackets::Mail::SendMail const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::MAIL))
+    {
+        SendMailResult(0, MAIL_SEND, MAIL_ERR_INTERNAL_ERROR);
+        return;
+    }
+
     if (!CheckMailBox(packet.mailboxGuid))
     {
         SendMailResult(0, MAIL_SEND, MAIL_ERR_INTERNAL_ERROR);
@@ -468,6 +475,12 @@ void WorldSession::HandleMailMarkAsRead(WorldPackets::Mail::MailMarkAsRead const
  */
 void WorldSession::HandleMailDelete(WorldPackets::Mail::MailDelete const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::DESTROY_ITEM))
+    {
+        SendMailResult(packet.mailId, MAIL_DELETED, MAIL_ERR_INTERNAL_ERROR);
+        return;
+    }
+
     if (!CheckMailBox(packet.mailboxGuid))
         return;
 
@@ -499,6 +512,12 @@ void WorldSession::HandleMailDelete(WorldPackets::Mail::MailDelete const& packet
  */
 void WorldSession::HandleMailReturnToSender(WorldPackets::Mail::MailReturnToSender const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::MAIL))
+    {
+        SendMailResult(packet.mailId, MAIL_RETURNED_TO_SENDER, MAIL_ERR_INTERNAL_ERROR);
+        return;
+    }
+
     if (!CheckMailBox(packet.mailboxGuid))
         return;
 
@@ -552,6 +571,12 @@ void WorldSession::HandleMailReturnToSender(WorldPackets::Mail::MailReturnToSend
  */
 void WorldSession::HandleMailTakeItem(WorldPackets::Mail::MailTakeItem const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::MAIL))
+    {
+        SendMailResult(packet.mailId, MAIL_ITEM_TAKEN, MAIL_ERR_INTERNAL_ERROR);
+        return;
+    }
+
     if (!CheckMailBox(packet.mailboxGuid))
         return;
 
@@ -678,6 +703,12 @@ void WorldSession::HandleMailTakeItem(WorldPackets::Mail::MailTakeItem const& pa
  */
 void WorldSession::HandleMailTakeMoney(WorldPackets::Mail::MailTakeMoney const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::MAIL))
+    {
+        SendMailResult(packet.mailId, MAIL_MONEY_TAKEN, MAIL_ERR_INTERNAL_ERROR);
+        return;
+    }
+
     if (!CheckMailBox(packet.mailboxGuid))
         return;
 
@@ -852,6 +883,12 @@ void WorldSession::HandleItemTextQuery(WorldPackets::Misc::ItemTextQuery const& 
  */
 void WorldSession::HandleMailCreateTextItem(WorldPackets::Mail::MailCreateTextItem const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::MAIL))
+    {
+        SendMailResult(packet.mailId, MAIL_MADE_PERMANENT, MAIL_ERR_INTERNAL_ERROR);
+        return;
+    }
+
     if (!CheckMailBox(packet.mailboxGuid))
         return;
 

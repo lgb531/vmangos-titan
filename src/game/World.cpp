@@ -72,6 +72,10 @@
 #include "ZoneScriptMgr.h"
 #include "CharacterDatabaseCache.h"
 #include "CreatureGroups.h"
+#include "CustomHerbalismBonus.h"
+#include "CustomItemAffixMgr.h"
+#include "CustomRuneWordMgr.h"
+#include "CustomTitanShard.h"
 #include "MoveMap.h"
 #include "SpellModMgr.h"
 #include "Anticheat.h"
@@ -581,6 +585,39 @@ void World::LoadConfigSettings(bool reload)
     setConfig(CONFIG_BOOL_GRID_UNLOAD, "GridUnload", true);
     setConfig(CONFIG_BOOL_CLEANUP_TERRAIN, "CleanupTerrain", true);
     setConfigPos(CONFIG_UINT32_INTERVAL_SAVE, "PlayerSave.Interval", 15 * MINUTE * IN_MILLISECONDS);
+    setConfigMinMax(CONFIG_UINT32_DIABLO_AFFIX_NORMAL_COUNT, "DiabloAffix.Normal.Count", 1, 0, 1);
+    setConfigMinMax(CONFIG_UINT32_DIABLO_AFFIX_UNCOMMON_MAX_COUNT, "DiabloAffix.Uncommon.MaxCount", 2, 0, 2);
+    setConfigMinMax(CONFIG_UINT32_DIABLO_AFFIX_RARE_MAX_COUNT, "DiabloAffix.Rare.MaxCount", 4, 0, 4);
+    setConfigMinMax(CONFIG_UINT32_DIABLO_AFFIX_EPIC_COUNT, "DiabloAffix.Epic.Count", 3, 0, 3);
+    setConfigMinMax(CONFIG_UINT32_DIABLO_AFFIX_LEGENDARY_COUNT, "DiabloAffix.Legendary.Count", 4, 0, 4);
+    setConfig(CONFIG_BOOL_HAPPY_HOURS_ENABLE, "HappyHours.Enable", false);
+    setConfig(CONFIG_BOOL_DIABLO_AFFIX_ENABLE, "DiabloAffix.Enable", false);
+    // 泰坦碎片：任务按等级，专业玩法按概率和内容等级奖励。
+    setConfig(CONFIG_BOOL_DIABLO_TITAN_HONOR_ENABLE, "DiabloTitanHonor.Enable", true);
+    setConfig(CONFIG_BOOL_DIABLO_TITAN_GATHER_BONUS_SKILL, "DiabloTitanHonor.Gather.BonusSkill", true);
+    setConfig(CONFIG_BOOL_TITAN_SHARD_FISHING_BONUS_SKILL, "TitanShard.Fishing.BonusSkill", true);
+    setConfig(CONFIG_BOOL_TITAN_SHARD_CRAFT_BONUS_SKILL, "TitanShard.Craft.BonusSkill", true);
+    setConfig(CONFIG_BOOL_TITAN_SHARD_ENCHANT_BONUS_SKILL, "TitanShard.Enchant.BonusSkill", true);
+    setConfig(CONFIG_BOOL_TITAN_SHARD_CHEST_BONUS_SKILL, "TitanShard.Chest.BonusSkill", true);
+    setConfigPos(CONFIG_FLOAT_DIABLO_TITAN_QUEST_HONOR_PER_LEVEL, "DiabloTitanHonor.Quest.PerLevel", 1.0f);
+    setConfigMinMax(CONFIG_UINT32_DIABLO_TITAN_QUEST_HONOR_MIN, "DiabloTitanHonor.Quest.Min", 1, 0, 1000);
+    setConfigMinMax(CONFIG_UINT32_DIABLO_TITAN_GATHER_CHANCE, "DiabloTitanHonor.Gather.Chance", 15, 0, 100);
+    // 旧固定值保留作兼容；优先用 PerLevel * 节点等级感
+    setConfigPos(CONFIG_FLOAT_DIABLO_TITAN_GATHER_HONOR, "DiabloTitanHonor.Gather.Honor", 2.0f);
+    setConfigPos(CONFIG_FLOAT_DIABLO_TITAN_GATHER_HONOR_PER_LEVEL, "DiabloTitanHonor.Gather.PerLevel", 1.0f);
+    setConfigMinMax(CONFIG_UINT32_DIABLO_TITAN_GATHER_HONOR_MIN, "DiabloTitanHonor.Gather.Min", 1, 0, 1000);
+    setConfigMinMax(CONFIG_UINT32_TITAN_SHARD_FISHING_CHANCE, "TitanShard.Fishing.Chance", 15, 0, 100);
+    setConfigPos(CONFIG_FLOAT_TITAN_SHARD_FISHING_PER_LEVEL, "TitanShard.Fishing.PerLevel", 1.0f);
+    setConfigMinMax(CONFIG_UINT32_TITAN_SHARD_FISHING_MIN, "TitanShard.Fishing.Min", 1, 0, 1000);
+    setConfigMinMax(CONFIG_UINT32_TITAN_SHARD_CRAFT_CHANCE, "TitanShard.Craft.Chance", 20, 0, 100);
+    setConfigPos(CONFIG_FLOAT_TITAN_SHARD_CRAFT_PER_LEVEL, "TitanShard.Craft.PerLevel", 0.5f);
+    setConfigMinMax(CONFIG_UINT32_TITAN_SHARD_CRAFT_MIN, "TitanShard.Craft.Min", 1, 0, 1000);
+    setConfigMinMax(CONFIG_UINT32_TITAN_SHARD_ENCHANT_CHANCE, "TitanShard.Enchant.Chance", 20, 0, 100);
+    setConfigPos(CONFIG_FLOAT_TITAN_SHARD_ENCHANT_PER_LEVEL, "TitanShard.Enchant.PerLevel", 0.5f);
+    setConfigMinMax(CONFIG_UINT32_TITAN_SHARD_ENCHANT_MIN, "TitanShard.Enchant.Min", 1, 0, 1000);
+    setConfigMinMax(CONFIG_UINT32_TITAN_SHARD_CHEST_CHANCE, "TitanShard.Chest.Chance", 15, 0, 100);
+    setConfigPos(CONFIG_FLOAT_TITAN_SHARD_CHEST_PER_LEVEL, "TitanShard.Chest.PerLevel", 1.0f);
+    setConfigMinMax(CONFIG_UINT32_TITAN_SHARD_CHEST_MIN, "TitanShard.Chest.Min", 1, 0, 1000);
     setConfigMinMax(CONFIG_UINT32_MIN_LEVEL_STAT_SAVE, "PlayerSave.Stats.MinLevel", 0, 0, MAX_LEVEL);
     setConfig(CONFIG_BOOL_STATS_SAVE_ONLY_ON_LOGOUT, "PlayerSave.Stats.SaveOnlyOnLogout", true);
 
@@ -1479,8 +1516,14 @@ void World::SetInitialWorldSettings()
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Loading Item Random Enchantments Table...");
     LoadRandomEnchantmentsTable();
 
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Loading Diablo Item Affixes...");
+    sCustomItemAffixMgr.LoadFromDB();
+
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Loading Items...");                     // must be after LoadRandomEnchantmentsTable and LoadPageTexts
     sObjectMgr.LoadItemPrototypes();
+
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Loading Diablo Rune Words...");
+    sCustomRuneWordMgr.LoadFromDB();
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Loading Item Texts...");
     sObjectMgr.LoadItemTexts();
@@ -1666,6 +1709,10 @@ void World::SetInitialWorldSettings()
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Loading Vendors...");
     sObjectMgr.LoadVendorTemplates();                       // must be after load ItemTemplate
     sObjectMgr.LoadVendors();                               // must be after load CreatureTemplate, VendorTemplate, and ItemTemplate
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Loading Titan Shard Vendor Items...");
+    CustomTitanShard::LoadVendorItems();
+    sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Loading Herbalism Bonus Loot...");
+    CustomHerbalismBonus::LoadFromDB();
 
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Loading Trainers...");
     sObjectMgr.LoadTrainerTemplates();                      // must be after load CreatureTemplate

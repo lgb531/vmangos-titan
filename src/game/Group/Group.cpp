@@ -20,6 +20,7 @@
  */
 
 #include "Common.h"
+#include "CustomHardcore.h"
 #include "Opcodes.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -931,6 +932,9 @@ void Group::MasterLoot(Creature* creature, Loot* loot, Player* player)
         if (!looter->IsInWorld())
             continue;
 
+        if (CustomHardcore::IsFallen(*looter))
+            continue;
+
         if (looter->IsWithinLootXPDist(creature) && loot->IsAllowedLooter(looter->GetObjectGuid(), false))
         {
             packet->eligibleLooters.push_back(looter->GetObjectGuid());
@@ -966,6 +970,9 @@ bool Group::CountRollVote(ObjectGuid const& playerGUID, Rolls::iterator& rollI, 
     if (Loot* pLoot = roll->getLoot())
         if (pLoot->items.empty())
             return false;
+
+    if (CustomHardcore::IsFallenGuid(playerGUID.GetCounter()))
+        vote = ROLL_PASS;
 
     switch (vote)
     {
@@ -1021,6 +1028,9 @@ void Group::StartLootRoll(Creature* lootTarget, LootMethod method, Loot* loot, u
         if (!playerToRoll || !playerToRoll->IsInWorld())
             continue;
 
+        if (CustomHardcore::IsFallen(*playerToRoll))
+            continue;
+
         if ((method != NEED_BEFORE_GREED || playerToRoll->CanUseItem(item) == EQUIP_ERR_OK) &&
             lootItem.AllowedForPlayer(playerToRoll, lootTarget) &&
             loot->IsAllowedLooter(playerToRoll->GetObjectGuid(), false) &&
@@ -1056,6 +1066,9 @@ void Group::StartLootRoll(Creature* lootTarget, LootMethod method, Loot* loot, u
 void Group::SendLootStartRollsForPlayer(Player* pPlayer)
 {
     if (!pPlayer)
+        return;
+
+    if (CustomHardcore::IsFallen(*pPlayer))
         return;
 
     for (const auto roll : RollId)
@@ -1107,9 +1120,18 @@ void Group::CountSingleLooterRoll(Roll* roll)
 {
     ObjectGuid playerGuid = roll->playerVote.begin()->first;
     Player* player = sObjectMgr.GetPlayer(playerGuid);
-    SendLootRollWon(playerGuid, uint8(100), ROLL_NEED, *roll);
 
     LootItem* item = &(roll->getLoot()->items[roll->itemSlot]);
+    if (CustomHardcore::IsFallenGuid(playerGuid.GetCounter()))
+    {
+        if (item)
+            item->is_blocked = false;
+        delete roll;
+        return;
+    }
+
+    SendLootRollWon(playerGuid, uint8(100), ROLL_NEED, *roll);
+
     if (player)
     {
         ItemPosCountVec dest;
@@ -1153,27 +1175,41 @@ void Group::CountTheRoll(Rolls::iterator& rollI)
         if (!roll->playerVote.empty())
         {
             uint8 maxresul = 0;
-            ObjectGuid maxguid  = (*roll->playerVote.begin()).first;
+            ObjectGuid maxguid;
+            bool hasWinner = false;
             Player* player;
 
             for (Roll::PlayerVote::const_iterator itr = roll->playerVote.begin(); itr != roll->playerVote.end(); ++itr)
             {
                 if (itr->second != ROLL_NEED)
                     continue;
+                if (CustomHardcore::IsFallenGuid(itr->first.GetCounter()))
+                    continue;
 
                 uint8 randomN = urand(1, 100);
                 SendLootRoll(itr->first, randomN, ROLL_NEED, *roll);
-                if (maxresul < randomN)
+                if (!hasWinner || maxresul < randomN)
                 {
                     maxguid  = itr->first;
                     maxresul = randomN;
+                    hasWinner = true;
                 }
+            }
+            if (!hasWinner)
+            {
+                SendLootAllPassed(*roll);
+                LootItem* item = &(roll->getLoot()->items[roll->itemSlot]);
+                if (item)
+                    item->is_blocked = false;
+                rollI = RollId.erase(rollI);
+                delete roll;
+                return;
             }
             SendLootRollWon(maxguid, maxresul, ROLL_NEED, *roll);
             player = sObjectMgr.GetPlayer(maxguid);
 
             LootItem* item = &(roll->getLoot()->items[roll->itemSlot]);
-            if (player)
+            if (player && !CustomHardcore::IsFallen(*player))
             {
                 ItemPosCountVec dest;
                 InventoryResult msg = player->CanStoreNewItem(NULL_BAG, NULL_SLOT, dest, roll->itemid, item->count);
@@ -1205,7 +1241,8 @@ void Group::CountTheRoll(Rolls::iterator& rollI)
         if (!roll->playerVote.empty())
         {
             uint8 maxresul = 0;
-            ObjectGuid maxguid = (*roll->playerVote.begin()).first;
+            ObjectGuid maxguid;
+            bool hasWinner = false;
             Player* player;
 
             Roll::PlayerVote::iterator itr;
@@ -1213,19 +1250,32 @@ void Group::CountTheRoll(Rolls::iterator& rollI)
             {
                 if (itr->second != ROLL_GREED)
                     continue;
+                if (CustomHardcore::IsFallenGuid(itr->first.GetCounter()))
+                    continue;
 
                 uint8 randomN = urand(1, 100);
                 SendLootRoll(itr->first, randomN, itr->second, *roll);
-                if (maxresul < randomN)
+                if (!hasWinner || maxresul < randomN)
                 {
                     maxguid  = itr->first;
                     maxresul = randomN;
+                    hasWinner = true;
                 }
+            }
+            if (!hasWinner)
+            {
+                SendLootAllPassed(*roll);
+                LootItem* item = &(roll->getLoot()->items[roll->itemSlot]);
+                if (item)
+                    item->is_blocked = false;
+                rollI = RollId.erase(rollI);
+                delete roll;
+                return;
             }
             SendLootRollWon(maxguid, maxresul, ROLL_GREED, *roll);
             player = sObjectMgr.GetPlayer(maxguid);
 
-            if (player)
+            if (player && !CustomHardcore::IsFallen(*player))
             {
                 ItemPosCountVec dest;
                 LootItem* item = &(roll->getLoot()->items[roll->itemSlot]);

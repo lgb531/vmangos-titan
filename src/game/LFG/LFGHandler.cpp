@@ -17,6 +17,7 @@
  */
 
 #include "Common.h"
+#include "CustomHardcore.h"
 #include "WorldPacket.h"
 #include "Opcodes.h"
 #include "Log.h"
@@ -30,6 +31,9 @@
 
 void WorldSession::HandleMeetingStoneJoinOpcode(WorldPackets::Misc::MeetingStoneJoin const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::QUEUE))
+        return;
+
     // ignore for remote control state
     if (!_player->IsSelfMover())
         return;

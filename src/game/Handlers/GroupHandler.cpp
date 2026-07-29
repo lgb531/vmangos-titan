@@ -24,6 +24,7 @@
 #include "Opcodes.h"
 #include "Log.h"
 #include "WorldPacket.h"
+#include "CustomHardcore.h"
 #include "WorldSession.h"
 #include "World.h"
 #include "ObjectMgr.h"
@@ -375,6 +376,12 @@ void WorldSession::HandleLootRoll(WorldPackets::Loot::LootRoll const& packet)
 
     if (packet.rollType >= MAX_ROLL_FROM_CLIENT)
         return;
+
+    if (CustomHardcore::BlockIfFallen(*GetPlayer(), CustomHardcore::ActionBlock::LOOT))
+    {
+        group->CountRollVote(GetPlayer(), packet.lootedTarget, packet.itemSlot, ROLL_PASS);
+        return;
+    }
 
 #if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_7_1
     if (GetPlayer()->HasFlag(PLAYER_FLAGS, PLAYER_FLAGS_NO_PLAY_TIME))

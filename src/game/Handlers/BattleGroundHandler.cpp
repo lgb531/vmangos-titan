@@ -20,6 +20,7 @@
  */
 
 #include "Common.h"
+#include "CustomHardcore.h"
 #include "WorldPacket.h"
 #include "Opcodes.h"
 #include "Log.h"
@@ -103,6 +104,13 @@ void WorldSession::RequestBgJoinQueue(ObjectGuid battlemaster, uint32 instanceId
         ProcessAnticheatAction("PassiveAnticheat", "Attempt to queue for invalid BG type", CHEAT_ACTION_LOG | CHEAT_ACTION_REPORT_GMS);
         return;
     }
+
+    if (CustomHardcore::IsActive(*_player))
+    {
+        _player->GetSession()->SendNotification("硬核角色不能排战场。");
+        return;
+    }
+
     if (bgTypeId == BATTLEGROUND_AV && joinAsGroup)
     {
         ProcessAnticheatAction("PassiveAnticheat", "Attempt to queue for AV as group", CHEAT_ACTION_LOG | CHEAT_ACTION_REPORT_GMS);
@@ -206,6 +214,17 @@ void WorldSession::RequestBgJoinQueue(ObjectGuid battlemaster, uint32 instanceId
         // no group found, error
         if (!grp)
             return;
+
+        for (GroupReference* itr = grp->GetFirstMember(); itr != nullptr; itr = itr->next())
+        {
+            Player* member = itr->getSource();
+            if (member && CustomHardcore::IsActive(*member))
+            {
+                _player->GetSession()->SendNotification("队伍中有硬核角色，不能组队排战场。");
+                member->GetSession()->SendNotification("硬核角色不能排战场。");
+                return;
+            }
+        }
 
         std::vector<uint32> excludedMembers;
         uint32 err = grp->CanJoinBattleGroundQueue(bgTypeId, bgQueueTypeId, 0, bg->GetMaxPlayersPerTeam(), _player, &excludedMembers);
@@ -412,6 +431,12 @@ void WorldSession::HandleBattleFieldPortOpcode(WorldPackets::Battleground::Battl
     //some checks if player isn't cheating - it is not exactly cheating, but we cannot allow it
     if (action == 1)
     {
+        if (CustomHardcore::IsActive(*_player))
+        {
+            _player->GetSession()->SendNotification("硬核角色不能进入战场。");
+            action = 0;
+        }
+
         //if player is trying to enter battleground and he has deserter debuff, we must just remove him from queue
         if (!_player->CanJoinToBattleground())
         {

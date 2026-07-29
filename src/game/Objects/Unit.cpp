@@ -20,6 +20,7 @@
 
 #include "Unit.h"
 #include "Creature.h"
+#include "CustomHardcore.h"
 #include "Pet.h"
 #include "Totem.h"
 #include "Player.h"
@@ -1129,6 +1130,8 @@ void Unit::Kill(Unit* pVictim, SpellEntry const* spellProto, bool durabilityLoss
         pVictim->SetHealth(0);
         DEBUG_FILTER_LOG(LOG_FILTER_DAMAGE, "SET JUST_DIED");
         pVictim->SetDeathState(JUST_DIED);
+        if (pPlayerVictim)
+            CustomHardcore::MarkFallen(*pPlayerVictim, this, spellProto);
 
         // World of Warcraft Client Patch 1.6.0 (2005-07-12)
         // - Self-resurrection spells show their name on the button in the release spirit dialog.

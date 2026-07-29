@@ -20,6 +20,11 @@
  */
 
 #include "Common.h"
+#include "CustomHardcore.h"
+#include "CustomHoradricCube.h"
+#include "CustomItemAffixMgr.h"
+#include "CustomRuneWordMgr.h"
+#include "CustomTitanShard.h"
 #include "SharedDefines.h"
 #include "WorldPacket.h"
 #include "CharacterDatabaseCache.h"
@@ -51,6 +56,9 @@
 #include "Utilities/Random.h"
 #include "ScriptMgr.h"
 #include "SocialMgr.h"
+#include "WorldSession.h"
+
+#include <algorithm>
 
 using namespace Spells;
 
@@ -188,7 +196,238 @@ pEffect SpellEffects[TOTAL_SPELL_EFFECTS] =
     &Spell::EffectApplyAreaAura,                            //129 SPELL_EFFECT_APPLY_AREA_AURA_ENEMY
     &Spell::EffectDespawnObject,                            //130 SPELL_EFFECT_DESPAWN_OBJECT
     &Spell::EffectNostalrius,                               //131 SPELL_EFFECT_NOSTALRIUS
+    &Spell::EffectApplyAreaAura,                            //132 SPELL_EFFECT_APPLY_AREA_AURA_RAID
+    &Spell::EffectApplyAreaAura,                            //133 SPELL_EFFECT_APPLY_AREA_AURA_OWNER
+    &Spell::EffectCustomItemAffixReroll,                    //134 SPELL_EFFECT_CUSTOM_ITEM_AFFIX_REROLL
+    &Spell::EffectCustomRuneWord,                           //135 SPELL_EFFECT_CUSTOM_RUNE_WORD
+    &Spell::EffectCustomUtilityRune,                        //136 SPELL_EFFECT_CUSTOM_UTILITY_RUNE
+    &Spell::EffectCustomHoradricCube,                       //137 SPELL_EFFECT_CUSTOM_HORADRIC_CUBE       旧 V15 赫拉迪克方块，第一版作为超级炉石。
+    &Spell::EffectCustomItemEquipSpellEnchant,              //138 SPELL_EFFECT_CUSTOM_ITEM_EQUIP_SPELL_ENCHANT
 };
+
+void Spell::EffectCustomItemAffixReroll(SpellEffectIndex effIdx)
+{
+    m_customItemAffixRerollSucceeded = false;
+
+    Player* player = m_caster->ToPlayer();
+    if (!player || !itemTarget || !m_CastItem || itemTarget == m_CastItem || itemTarget->GetOwner() != player)
+        return;
+
+    if (m_spellInfo->Id == 51013 && m_CastItem->GetEntry() == 42113 &&
+        m_spellInfo->EffectMiscValue[effIdx] == 13)
+    {
+        CustomItemAffixResult result;
+        if (!sCustomItemAffixMgr.AddAffix(*itemTarget, &result))
+        {
+            player->GetSession()->SendNotification("添衣失败：目标装备没有空暗黑属性槽，或不能生成暗黑词条。本次符文未消耗。");
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "Diablo add affix failed for player %s, item %u, spell %u.",
+                     player->GetName(), itemTarget->GetEntry(), m_spellInfo->Id);
+            return;
+        }
+
+        m_customItemAffixRerollSucceeded = true;
+        uint32 const enchantmentId = result.affixes.empty() ? 0 : result.affixes.front().enchantmentId;
+        player->GetSession()->SendNotification("添衣成功：写入暗黑附魔 %u。", enchantmentId);
+        sLog.Out(LOG_BASIC, LOG_LVL_DETAIL,
+                 "Diablo add affix succeeded for player %s, item %u, spell %u, enchantment %u, budget %u/%u.",
+                 player->GetName(), itemTarget->GetEntry(), m_spellInfo->Id, enchantmentId,
+                 result.rolledBudget, result.totalBudget);
+        return;
+    }
+
+    CustomItemAffixRerollMode mode;
+    if (!sCustomItemAffixMgr.TryGetRerollMode(
+            m_spellInfo->Id, m_CastItem->GetEntry(), m_spellInfo->EffectMiscValue[effIdx], mode))
+        return;
+
+    uint32 const oldBudget = sCustomItemAffixMgr.GetItemRolledBudget(*itemTarget);
+    CustomItemAffixResult result;
+    if (!sCustomItemAffixMgr.RerollAffixes(*itemTarget, mode, &result))
+    {
+        player->GetSession()->SendNotification("词条重置失败，本次符文未消耗。");
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "Diablo affix reroll failed for player %s, item %u, spell %u, mode %u.",
+                 player->GetName(), itemTarget->GetEntry(), m_spellInfo->Id, uint32(mode));
+        return;
+    }
+
+    m_customItemAffixRerollSucceeded = true;
+    player->GetSession()->SendNotification("词条重置成功：基础预算 %u，总预算 %u。",
+                                            result.rolledBudget, result.totalBudget);
+    sLog.Out(LOG_BASIC, LOG_LVL_DETAIL,
+             "Diablo affix reroll succeeded for player %s, item %u, spell %u, mode %u, budget %u -> %u, affixes %u/%u.",
+             player->GetName(), itemTarget->GetEntry(), m_spellInfo->Id, uint32(mode), oldBudget,
+             result.rolledBudget, uint32(result.affixes.size()), result.requestedCount);
+}
+
+void Spell::EffectCustomRuneWord(SpellEffectIndex effIdx)
+{
+    m_customRuneWordSucceeded = false;
+
+    Player* player = m_caster->ToPlayer();
+    if (!player || !itemTarget || !m_CastItem || itemTarget == m_CastItem ||
+        itemTarget->GetOwnerGuid() != player->GetObjectGuid() ||
+        m_spellInfo->EffectMiscValue[effIdx] <= 0)
+        return;
+
+    uint32 const runeWordEntry = uint32(m_spellInfo->EffectMiscValue[effIdx]);
+    CustomRuneWordApplication application;
+    if (!sCustomRuneWordMgr.Apply(*itemTarget, runeWordEntry, *player, &application))
+    {
+        player->GetSession()->SendNotification("符文之语写入失败，本次卷轴未消耗。");
+        sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                 "Diablo rune word failed for player %s, item %u, spell %u, rune word %u.",
+                 player->GetName(), itemTarget->GetEntry(), m_spellInfo->Id, runeWordEntry);
+        return;
+    }
+
+    m_customRuneWordSucceeded = true;
+    if (application.resultItemId)
+    {
+        if (application.enchantmentIds.empty())
+        {
+            player->GetSession()->SendNotification("符文之语成功：物品 %u 转化为 %u。",
+                                                    application.originalItemId, application.resultItemId);
+        }
+        else
+        {
+            player->GetSession()->SendNotification("符文之语成功：物品 %u 转化为 %u，并写入 %u 条附魔。",
+                                                    application.originalItemId, application.resultItemId,
+                                                    uint32(application.enchantmentIds.size()));
+        }
+    }
+    else if (application.enchantmentIds.size() == 1)
+    {
+        uint32 const slotIndex = application.slotIndexes.empty() ? 0 : application.slotIndexes.front();
+        player->GetSession()->SendNotification("符文之语成功：暗黑属性槽 %u，附魔 %u。",
+                                                slotIndex, application.enchantmentIds.front());
+    }
+    else
+    {
+        player->GetSession()->SendNotification("符文之语成功：写入 %u 条附魔。",
+                                                uint32(application.enchantmentIds.size()));
+    }
+
+    sLog.Out(LOG_BASIC, LOG_LVL_DETAIL,
+             "Diablo rune word succeeded for player %s, item %u -> %u, spell %u, rune word %u, enchants %u.",
+             player->GetName(), application.originalItemId,
+             application.resultItemId ? application.resultItemId : itemTarget->GetEntry(), m_spellInfo->Id, runeWordEntry,
+             uint32(application.enchantmentIds.size()));
+}
+
+void Spell::EffectCustomUtilityRune(SpellEffectIndex effIdx)
+{
+    m_customUtilityRuneSucceeded = false;
+
+    Player* player = m_caster ? m_caster->ToPlayer() : nullptr;
+    if (!player || !m_CastItem)
+        return;
+
+    uint32 xpPercent = 0;
+    switch (m_spellInfo->EffectMiscValue[effIdx])
+    {
+        case 3:
+            if (m_spellInfo->Id == 51022 && m_CastItem->GetEntry() == 42122)
+                xpPercent = 10;
+            break;
+        case 4:
+            if (m_spellInfo->Id == 51023 && m_CastItem->GetEntry() == 42123)
+                xpPercent = 25;
+            break;
+        case 5:
+            if (m_spellInfo->Id == 51024 && m_CastItem->GetEntry() == 42124)
+                xpPercent = 50;
+            break;
+        default:
+            break;
+    }
+
+    if (!xpPercent)
+        return;
+
+    if (!player->IsAlive())
+    {
+        player->GetSession()->SendNotification("经验符文只能在存活时使用，本次符文未消耗。");
+        return;
+    }
+
+    if (player->GetLevel() >= sWorld.getConfig(CONFIG_UINT32_MAX_PLAYER_LEVEL))
+    {
+        player->GetSession()->SendNotification("你已经达到等级上限，本次经验符文未消耗。");
+        return;
+    }
+
+    uint32 const nextLevelXP = player->GetUInt32Value(PLAYER_NEXT_LEVEL_XP);
+    if (!nextLevelXP)
+        return;
+
+    uint32 const xp = std::max<uint32>(1, (nextLevelXP * xpPercent) / 100);
+    player->GiveXP(xp, nullptr);
+    m_customUtilityRuneSucceeded = true;
+    player->GetSession()->SendNotification("经验符文生效：获得 %u 点经验。", xp);
+    sLog.Out(LOG_BASIC, LOG_LVL_DETAIL,
+             "Diablo utility XP rune succeeded for player %s, item %u, spell %u, xp %u.",
+             player->GetName(), m_CastItem->GetEntry(), m_spellInfo->Id, xp);
+}
+
+void Spell::EffectCustomItemEquipSpellEnchant(SpellEffectIndex effIdx)
+{
+    m_customItemEquipSpellEnchantSucceeded = false;
+
+    Player* player = m_caster->ToPlayer();
+    if (!player || !itemTarget || !m_CastItem || itemTarget == m_CastItem ||
+        itemTarget->GetOwnerGuid() != player->GetObjectGuid())
+        return;
+
+    if (m_spellInfo->EffectMiscValue[effIdx] <= 0)
+        return;
+
+    uint32 const enchantmentId = uint32(m_spellInfo->EffectMiscValue[effIdx]);
+    if (!sCustomItemAffixMgr.IsSupportedEquipSpellEnchantment(enchantmentId))
+        return;
+
+    if (!itemTarget->GetProto() || !sCustomItemAffixMgr.CanGenerateFor(*itemTarget->GetProto()))
+    {
+        player->GetSession()->SendNotification("这件物品不能写入暗黑技能附魔，本次附魔石未消耗。");
+        return;
+    }
+
+    if (sCustomItemAffixMgr.HasCustomEnchantmentSlot(*itemTarget, enchantmentId))
+    {
+        player->GetSession()->SendNotification("这件物品已经拥有该技能附魔，本次附魔石未消耗。");
+        return;
+    }
+
+    EnchantmentSlot propSlot = PROP_ENCHANTMENT_SLOT_0;
+    uint32 propSlotIndex = 0;
+    if (!sCustomItemAffixMgr.FindFirstEmptyCustomEnchantmentSlot(*itemTarget, propSlot, &propSlotIndex))
+    {
+        player->GetSession()->SendNotification("这件物品的 4 个暗黑属性槽都已占用，本次附魔石未消耗。");
+        return;
+    }
+
+    player->ApplyEnchantment(itemTarget, propSlot, false);
+    itemTarget->SetEnchantment(propSlot, enchantmentId, 0, 0, player->GetObjectGuid());
+    player->ApplyEnchantment(itemTarget, propSlot, true);
+    itemTarget->SetState(ITEM_CHANGED, player);
+
+    m_customItemEquipSpellEnchantSucceeded = true;
+    player->GetSession()->SendNotification("技能附魔成功：暗黑属性槽 %u，附魔 %u。", propSlotIndex, enchantmentId);
+    sLog.Out(LOG_BASIC, LOG_LVL_DETAIL,
+             "Diablo equip spell enchant succeeded for player %s, item %u, spell %u, enchantment %u, prop slot %u.",
+             player->GetName(), itemTarget->GetEntry(), m_spellInfo->Id, enchantmentId, propSlotIndex);
+}
+
+void Spell::EffectCustomHoradricCube(SpellEffectIndex /*effIdx*/)
+{
+    Player* player = m_caster ? m_caster->ToPlayer() : nullptr;
+    if (!player || !CustomHoradricCube::IsHoradricCubeItem(m_CastItem) ||
+        !CustomHoradricCube::IsHoradricCubeSpell(m_spellInfo->Id))
+        return;
+
+    CustomHoradricCube::HandleSpellEffect(*player, m_CastItem, m_spellInfo->Id);
+}
 
 void Spell::EffectEmpty(SpellEffectIndex /*effIdx*/)
 {
@@ -252,6 +491,14 @@ void Spell::EffectResurrectNew(SpellEffectIndex effIdx)
     }
 
     Player* pTarget = ((Player*)unitTarget);
+
+    if (CustomHardcore::IsFallen(*pTarget))
+    {
+        if (Player* caster = m_caster ? m_caster->ToPlayer() : nullptr)
+            if (WorldSession* session = caster->GetSession())
+                session->SendNotification("一命模式角色无法复活");
+        return;
+    }
 
     if (pTarget->IsRessurectRequested())      // already have one active request
         return;
@@ -1926,7 +2173,10 @@ void Spell::DoCreateItem(SpellEffectIndex effIdx, uint32 itemtype)
 
         // we succeeded in creating at least one item, so a levelup is possible
         if (bgType == 0)
+        {
             player->UpdateCraftSkill(m_spellInfo->Id);
+            CustomTitanShard::OnCraftItem(*player, newItemId, numToAdd, m_spellInfo->Id);
+        }
     }
 
     // for battleground marks send by mail if not add all expected
@@ -3011,6 +3261,8 @@ void Spell::EffectEnchantItemPerm(SpellEffectIndex effIdx)
 
     // add new enchanting if equipped
     pItemOwner->ApplyEnchantment(itemTarget, PERM_ENCHANTMENT_SLOT, true);
+
+    CustomTitanShard::OnEnchant(*pCaster, m_spellInfo->Id, itemTarget);
 }
 
 void Spell::EffectEnchantItemTmp(SpellEffectIndex effIdx)
@@ -5030,6 +5282,7 @@ void Spell::EffectDisEnchant(SpellEffectIndex /*effIdx*/)
     itemTarget->SetBinding(true);
     pCaster->UpdateCraftSkill(m_spellInfo->Id);
     pCaster->SendLoot(itemTarget->GetObjectGuid(), LOOT_DISENCHANTING);
+    CustomTitanShard::OnEnchant(*pCaster, m_spellInfo->Id, itemTarget);
 
     // item will be removed at disenchanting end
 }
@@ -5199,6 +5452,14 @@ void Spell::EffectResurrect(SpellEffectIndex effIdx)
 
     Player* pTarget = ((Player*)unitTarget);
 
+    if (CustomHardcore::IsFallen(*pTarget))
+    {
+        if (Player* caster = m_caster ? m_caster->ToPlayer() : nullptr)
+            if (WorldSession* session = caster->GetSession())
+                session->SendNotification("一命模式角色无法复活");
+        return;
+    }
+
     if (pTarget->IsRessurectRequested())      // already have one active request
         return;
 
@@ -5319,6 +5580,9 @@ void Spell::EffectSelfResurrect(SpellEffectIndex effIdx)
     }
 
     Player* plr = ((Player*)unitTarget);
+    if (CustomHardcore::BlockIfFallen(*plr, CustomHardcore::ActionBlock::RESURRECT))
+        return;
+
     plr->ResurrectPlayer(0.0f);
 
     plr->SetHealth(rand_ditheru(health));
@@ -5794,6 +6058,9 @@ void Spell::EffectSpiritHeal(SpellEffectIndex /*effIdx*/)
     auto player = unitTarget->ToPlayer();
 
     if (!player)
+        return;
+
+    if (CustomHardcore::BlockIfFallen(*player, CustomHardcore::ActionBlock::RESURRECT))
         return;
 
     // no resurrection on a GY other than homie if BG is not in progress

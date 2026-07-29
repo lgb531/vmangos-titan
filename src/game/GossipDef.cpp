@@ -20,6 +20,7 @@
  */
 
 #include "GossipDef.h"
+#include "CustomTitanShard.h"
 #include "QuestDef.h"
 #include "ObjectMgr.h"
 #include "Opcodes.h"
@@ -469,6 +470,9 @@ void PlayerMenu::SendQuestGiverQuestDetails(Quest const* pQuest, ObjectGuid npcG
     packet->quest = pQuest;
     packet->autoFinish = ActivateAccept; // I have no idea here this is used
     GetMenuSession()->SendPacket(std::move(packet));
+
+    if (Player* player = GetMenuSession()->GetPlayer())
+        CustomTitanShard::SendAddonQuestReward(*player, pQuest);
 }
 
 void PlayerMenu::SendQuestGiverOfferReward(Quest const* pQuest, ObjectGuid npcGuid, bool EnableNext) const
@@ -479,6 +483,9 @@ void PlayerMenu::SendQuestGiverOfferReward(Quest const* pQuest, ObjectGuid npcGu
     packet->quest = pQuest;
     packet->autoFinish = EnableNext; // I have no idea here this is used
     GetMenuSession()->SendPacket(std::move(packet));
+
+    if (Player* player = GetMenuSession()->GetPlayer())
+        CustomTitanShard::SendAddonQuestReward(*player, pQuest);
 }
 
 void PlayerMenu::SendQuestGiverRequestItems(Quest const* pQuest, ObjectGuid npcGuid, bool isComplete, bool closeOnCancel) const
@@ -502,4 +509,7 @@ void PlayerMenu::SendQuestGiverRequestItems(Quest const* pQuest, ObjectGuid npcG
     packet->isComplete = isComplete;
     packet->closeOnCancel = closeOnCancel;
     GetMenuSession()->SendPacket(std::move(packet));
+
+    if (Player* player = GetMenuSession()->GetPlayer())
+        CustomTitanShard::SendAddonQuestReward(*player, pQuest);
 }

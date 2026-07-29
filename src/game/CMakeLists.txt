@@ -22,6 +22,14 @@ set (game_SRCS
     Camera.cpp
     Conditions.cpp
     CreatureGroups.cpp
+    CustomElegonMessenger.cpp
+    CustomHappyHours.cpp
+    CustomHardcore.cpp
+    CustomHerbalismBonus.cpp
+    CustomHoradricCube.cpp
+    CustomItemAffixMgr.cpp
+    CustomRuneWordMgr.cpp
+    CustomTitanShard.cpp
     GameEventMgr.cpp
     GuardMgr.cpp
     GMTicketMgr.cpp
@@ -84,6 +92,7 @@ set (game_SRCS
     Commands/CharacterCommands.cpp
     Commands/CreatureCommands.cpp
     Commands/DebugCommands.cpp
+    Commands/DiabloCommands.cpp
     Commands/LookupCommands.cpp
     Commands/MiscCommands.cpp
     Commands/ObjectCommands.cpp
@@ -254,6 +263,12 @@ set (game_SRCS
     ClientDefines.h
     Conditions.h
     CreatureGroups.h
+    CustomHardcore.h
+    CustomHerbalismBonus.h
+    CustomHoradricCube.h
+    CustomItemAffixMgr.h
+    CustomRuneWordMgr.h
+    CustomTitanShard.h
     Formulas.h
     GameEventMgr.h
     Geometry.h

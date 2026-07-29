@@ -42,6 +42,7 @@
 #include "MapManager.h"
 #include "CreatureGroups.h"
 #include "HardcodedEvents.h"
+#include "CustomHappyHours.h"
 
 bool ChatHandler::HandleAnnounceCommand(char* args)
 {
@@ -1017,6 +1018,7 @@ bool ChatHandler::HandleReloadConfigCommand(char* /*args*/)
 {
     sLog.Out(LOG_BASIC, LOG_LVL_MINIMAL, "Re-Loading config settings...");
     sWorld.LoadConfigSettings(true);
+    CustomHappyHours::RefreshAllPlayers(true);
     SendSysMessage("World config settings reloaded.");
     return true;
 }

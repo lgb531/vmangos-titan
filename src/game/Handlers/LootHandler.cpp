@@ -20,6 +20,7 @@
  */
 
 #include "Common.h"
+#include "Database/DBCStores.h"
 #include "Opcodes.h"
 #include "WorldPacket.h"
 #include "Log.h"
@@ -38,7 +39,75 @@
 #include "ScriptMgr.h"
 #include "Util.h"
 #include "Anticheat.h"
+#include "CustomHardcore.h"
+#include "CustomHerbalismBonus.h"
+#include "CustomTitanShard.h"
 #include "Utilities/Random.h"
+
+#include <algorithm>
+
+namespace
+{
+    bool IsTitanShardChest(GameObject const* go, uint32& bonusSkillId, uint32& reqSkillValue)
+    {
+        bonusSkillId = 0;
+        reqSkillValue = 0;
+
+        if (!go || go->GetGoType() != GAMEOBJECT_TYPE_CHEST)
+            return false;
+
+        GameObjectInfo const* goInfo = go->GetGOInfo();
+        if (!goInfo)
+            return false;
+
+        LockEntry const* lockInfo = sLockStore.LookupEntry(goInfo->GetLockId());
+        if (!lockInfo)
+            return true;
+
+        for (uint32 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            if (lockInfo->Type[i] != LOCK_KEY_SKILL)
+                continue;
+
+            SkillType const skillId = SkillByLockType(LockType(lockInfo->Index[i]));
+            if (skillId == SKILL_MINING || skillId == SKILL_HERBALISM)
+                return false;
+
+            if (skillId == SKILL_LOCKPICKING)
+            {
+                bonusSkillId = SKILL_LOCKPICKING;
+                reqSkillValue = std::max<uint32>(reqSkillValue, lockInfo->Skill[i]);
+            }
+        }
+
+        return true;
+    }
+
+    bool IsHerbalismGatherLoot(GameObject const* go)
+    {
+        if (!go || go->GetGoType() != GAMEOBJECT_TYPE_CHEST)
+            return false;
+
+        GameObjectInfo const* goInfo = go->GetGOInfo();
+        if (!goInfo)
+            return false;
+
+        LockEntry const* lockInfo = sLockStore.LookupEntry(goInfo->GetLockId());
+        if (!lockInfo)
+            return false;
+
+        for (uint32 i = 0; i < MAX_LOCK_CASE; ++i)
+        {
+            if (lockInfo->Type[i] != LOCK_KEY_SKILL)
+                continue;
+
+            if (SkillByLockType(LockType(lockInfo->Index[i])) == SKILL_HERBALISM)
+                return true;
+        }
+
+        return false;
+    }
+}
 
 void WorldSession::HandleAutostoreLootItemOpcode(WorldPackets::Loot::AutoStoreLootItem const& packet)
 {
@@ -46,6 +115,9 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPackets::Loot::AutoStoreLo
     ObjectGuid lguid = player->GetLootGuid();
     Loot*      loot;
     Item*      pItem = nullptr;
+
+    if (CustomHardcore::BlockIfFallen(*player, CustomHardcore::ActionBlock::LOOT))
+        return;
 
     if (lguid.IsEmpty())
         return;
@@ -229,6 +301,26 @@ void WorldSession::HandleAutostoreLootItemOpcode(WorldPackets::Loot::AutoStoreLo
         sLog.Player(this, LOG_LOOTS, LOG_LVL_MINIMAL, "%s loots %ux%u [loot from %s]", _player->GetShortDescription().c_str(), item->count, item->itemid, lguid.GetString().c_str());
         player->SendNewItem(newitem, uint32(item->count), false, false, true);
         player->OnReceivedItem(newitem);
+
+        if (lguid.IsGameObject())
+        {
+            GameObject* go = player->GetMap()->GetGameObject(lguid);
+            if (IsHerbalismGatherLoot(go))
+                CustomHerbalismBonus::OnHerbalismLoot(*player, newitem);
+        }
+
+        if (loot->loot_type == LOOT_FISHING || loot->loot_type == LOOT_FISHINGHOLE)
+        {
+            CustomTitanShard::OnFishingLoot(*player, newitem, item->count);
+        }
+        else if (lguid.IsGameObject())
+        {
+            GameObject* go = player->GetMap()->GetGameObject(lguid);
+            uint32 bonusSkillId = 0;
+            uint32 reqSkillValue = 0;
+            if (IsTitanShardChest(go, bonusSkillId, reqSkillValue))
+                CustomTitanShard::OnChestLoot(*player, newitem, go->GetEntry(), go->GetGOInfo()->chest.level, bonusSkillId, reqSkillValue);
+        }
     }
     else
         player->SendEquipError(msg, nullptr, nullptr, 0, item->itemid);
@@ -239,6 +331,10 @@ void WorldSession::HandleLootMoneyOpcode(NullClientPacket const& /*packet*/)
     Player* player = GetPlayer();
     if (!player || !player->IsInWorld())
         return;
+
+    if (CustomHardcore::BlockIfFallen(*player, CustomHardcore::ActionBlock::LOOT))
+        return;
+
     ObjectGuid guid = player->GetLootGuid();
     if (!guid)
         return;
@@ -312,8 +408,16 @@ void WorldSession::HandleLootMoneyOpcode(NullClientPacket const& /*packet*/)
                     continue;
 
                 if (player->IsWithinLootXPDist(playerGroup))
+                {
+                    if (CustomHardcore::IsFallen(*playerGroup))
+                        continue;
+
                     playersNear.push_back(playerGroup);
+                }
             }
+
+            if (playersNear.empty())
+                return;
 
             uint32 moneyPerPlayer = uint32((pLoot->gold) / (playersNear.size()));
 
@@ -340,6 +444,12 @@ void WorldSession::HandleLootMoneyOpcode(NullClientPacket const& /*packet*/)
 
 void WorldSession::HandleLootOpcode(WorldPackets::Loot::LootUnit const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::LOOT))
+    {
+        _player->SendLootError(packet.guid, LOOT_ERROR_DIDNT_KILL);
+        return;
+    }
+
     if (!packet.guid.IsAnyTypeCreature() && !packet.guid.IsPlayer() && !packet.guid.IsCorpse())
     {
         _player->SendLootError(packet.guid, LOOT_ERROR_DIDNT_KILL);
@@ -618,6 +728,12 @@ void WorldSession::DoLootRelease(ObjectGuid lguid)
 
 void WorldSession::HandleLootMasterGiveOpcode(WorldPackets::Loot::LootMasterGive const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::LOOT))
+    {
+        _player->SendLootError(packet.lootGuid, LOOT_ERROR_DIDNT_KILL);
+        return;
+    }
+
     if (!_player->GetGroup() || _player->GetGroup()->GetLootMethod() != MASTER_LOOT || _player->GetGroup()->GetLooterGuid() != _player->GetObjectGuid())
     {
         _player->SendLootError(packet.lootGuid, LOOT_ERROR_DIDNT_KILL);
@@ -628,6 +744,13 @@ void WorldSession::HandleLootMasterGiveOpcode(WorldPackets::Loot::LootMasterGive
     if (!target || !target->IsInWorld())
     {
         _player->SendLootError(packet.lootGuid, LOOT_ERROR_PLAYER_NOT_FOUND);
+        return;
+    }
+
+    if (CustomHardcore::IsFallen(*target))
+    {
+        SendNotification("不能把战利品分配给已经阵亡的硬核角色。");
+        _player->SendLootError(packet.lootGuid, LOOT_ERROR_MASTER_OTHER);
         return;
     }
 

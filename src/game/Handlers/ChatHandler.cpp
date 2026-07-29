@@ -20,6 +20,8 @@
  */
 
 #include "Common.h"
+#include "CustomHardcore.h"
+#include "CustomTitanShard.h"
 #include "Log.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -89,6 +91,7 @@ bool WorldSession::IsLanguageAllowedForChatType(uint32 lang, uint32 msgType)
                 case CHAT_MSG_GUILD:
                 case CHAT_MSG_OFFICER:
                 case CHAT_MSG_RAID:
+                case CHAT_MSG_WHISPER:
 #if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_10_2
                 case CHAT_MSG_RAID_LEADER:
                 case CHAT_MSG_RAID_WARNING:
@@ -159,6 +162,12 @@ void WorldSession::HandleChatMessageOpcode(WorldPackets::Chat::ChatMessage const
     if (!IsLanguageAllowedForChatType(packet.lang, packet.type))
     {
         sLog.Out(LOG_BASIC, LOG_LVL_ERROR, "CHAT: Wrong language %u received for chat type %u.", packet.lang, packet.type);
+        return;
+    }
+
+    if (_player && !CustomHardcore::CanSendChat(*_player, packet.type))
+    {
+        CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::CHAT);
         return;
     }
 
@@ -397,6 +406,16 @@ void WorldSession::HandleChatMessageOpcode(WorldPackets::Chat::ChatMessage const
 
         case CHAT_MSG_WHISPER: // Master Side
         {
+            if (packet.lang == LANG_ADDON)
+            {
+                std::string target = packet.whisperTargetOrChannel;
+                if (normalizePlayerName(target) && target == GetPlayer()->GetName() &&
+                    CustomTitanShard::HandleAddonMessage(*GetPlayer(), packet.message))
+                    return;
+
+                return;
+            }
+
             if (!normalizePlayerName(const_cast<std::string&>(packet.whisperTargetOrChannel)))
             {
                 SendPlayerNotFoundNotice(packet.whisperTargetOrChannel);

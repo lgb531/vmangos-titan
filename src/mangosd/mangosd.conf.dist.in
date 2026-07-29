@@ -1098,7 +1098,7 @@ PerformanceLog.SlowPacketBroadcast = 0
 #
 ###################################################################################################################
 
-GameType = 1
+GameType = 0
 RealmZone = 1
 TimeZoneOffset = 0
 DBC.Locale = 255
@@ -1116,7 +1116,7 @@ CharactersPerRealm = 10
 LimitPlayTime = 0
 RestrictUnverifiedAccounts = 0
 SkipCinematics = 0
-ShowHealthValues = 0
+ShowHealthValues = 1
 MaxPlayerLevel = 60
 StartPlayerLevel = 1
 StartPlayerMoney = 0
@@ -3040,3 +3040,186 @@ DynamicRespawn.AffectLevelBelow = 0
 DynamicRespawn.PlayersThreshold = 0
 DynamicRespawn.PlayersMaxLevelDiff = 0
 
+###################################################################################################################
+# HAPPY HOURS
+#
+#    HappyHours.Enable
+#        Enables the custom player-only "欢乐时光" buff.
+#        The buff increases experience and reputation gains by 100%.
+#        Required spell_template row and matching client/server Spell.dbc data must exist.
+#        Default: 0 - off
+#                 1 - on
+#
+###################################################################################################################
+
+HappyHours.Enable = 0
+
+###################################################################################################################
+# DIABLO ITEM AFFIXES
+#
+#    DiabloAffix.Enable
+#        Enables the custom Diablo item affix pool and generation API.
+#        The required ll_item_enchantment_template, spell_template rows and matching client DBC data must exist.
+#        Default: 0 - off
+#                 1 - on
+#
+#    DiabloAffix.Normal.Count
+#        Number of affixes generated for normal (white) equipment.
+#        Default: 1 (range 0-1)
+#
+#    DiabloAffix.Uncommon.MaxCount
+#        Random affix count is selected from 1 to this value for uncommon (green) equipment.
+#        Default: 2 (range 0-2; 0 disables this quality)
+#
+#    DiabloAffix.Rare.MaxCount
+#        Random affix count is selected from 2 to this value for rare (blue) equipment.
+#        Default: 4 (range 0-4; values below 2 become the exact count)
+#
+#    DiabloAffix.Epic.Count
+#        Number of affixes generated for epic (purple) equipment.
+#        Default: 3 (range 0-3)
+#
+#    DiabloAffix.Legendary.Count
+#        Number of affixes generated for legendary (orange) equipment.
+#        Default: 4 (range 0-4)
+#
+###################################################################################################################
+
+DiabloAffix.Enable = 0
+DiabloAffix.Normal.Count = 1
+DiabloAffix.Uncommon.MaxCount = 2
+DiabloAffix.Rare.MaxCount = 4
+DiabloAffix.Epic.Count = 3
+DiabloAffix.Legendary.Count = 4
+
+###################################################################################################################
+# TITAN SHARD REWARDS
+#
+#    DiabloTitanHonor.Enable
+#        Enables the custom independent Titan shard reward loop.
+#        Default: 1 - on
+#                 0 - off
+#
+#    DiabloTitanHonor.Quest.PerLevel
+#        Titan shards awarded per completed quest level.
+#        Default: 1.0
+#
+#    DiabloTitanHonor.Quest.Min
+#        Minimum Titan shards awarded by a qualifying completed quest.
+#        Default: 1
+#
+#    DiabloTitanHonor.Gather.Chance
+#        Percent chance for mining, herbalism and skinning to award Titan shards on successful gather.
+#        Default: 15 (range 0-100)
+#
+#    DiabloTitanHonor.Gather.PerLevel
+#        Titan shards awarded per approximate gather content level. The required skill is mapped to level 1-60.
+#        Default: 1.0
+#
+#    DiabloTitanHonor.Gather.Min
+#        Minimum Titan shards awarded by a successful gather reward roll.
+#        Default: 1
+#
+#    DiabloTitanHonor.Gather.Honor
+#        Legacy flat value kept for compatibility with older configs.
+#        Default: 2.0
+#
+#    DiabloTitanHonor.Gather.BonusSkill
+#        Adds one extra skill point when a gather reward roll grants Titan shards.
+#        Default: 1 - on
+#                 0 - off
+#
+#    TitanShard.Fishing.Chance
+#        Percent chance for successful fishing loot to award Titan shards.
+#        Default: 15 (range 0-100)
+#
+#    TitanShard.Fishing.PerLevel
+#        Titan shards awarded per fishing content level.
+#        Default: 1.0
+#
+#    TitanShard.Fishing.Min
+#        Minimum Titan shards awarded by a successful fishing reward roll.
+#        Default: 1
+#
+#    TitanShard.Fishing.BonusSkill
+#        Adds one extra fishing skill point when a fishing reward roll grants Titan shards.
+#        Default: 1 - on
+#                 0 - off
+#
+#    TitanShard.Craft.Chance
+#        Percent chance for successful profession crafting to award Titan shards.
+#        Default: 20 (range 0-100)
+#
+#    TitanShard.Craft.PerLevel
+#        Titan shards awarded per crafted item content level.
+#        Default: 0.5
+#
+#    TitanShard.Craft.Min
+#        Minimum Titan shards awarded by a successful crafting reward roll.
+#        Default: 1
+#
+#    TitanShard.Craft.BonusSkill
+#        Adds one extra profession skill point when a crafting reward roll grants Titan shards.
+#        Default: 1 - on
+#                 0 - off
+#
+#    TitanShard.Enchant.Chance
+#        Percent chance for successful enchanting or disenchanting to award Titan shards.
+#        Default: 20 (range 0-100)
+#
+#    TitanShard.Enchant.PerLevel
+#        Titan shards awarded per enchant content level.
+#        Default: 0.5
+#
+#    TitanShard.Enchant.Min
+#        Minimum Titan shards awarded by a successful enchanting reward roll.
+#        Default: 1
+#
+#    TitanShard.Enchant.BonusSkill
+#        Adds one extra enchanting skill point when an enchanting reward roll grants Titan shards.
+#        Default: 1 - on
+#                 0 - off
+#
+#    TitanShard.Chest.Chance
+#        Percent chance for looting a real chest item to award Titan shards.
+#        Default: 15 (range 0-100)
+#
+#    TitanShard.Chest.PerLevel
+#        Titan shards awarded per chest content level.
+#        Default: 1.0
+#
+#    TitanShard.Chest.Min
+#        Minimum Titan shards awarded by a successful chest reward roll.
+#        Default: 1
+#
+#    TitanShard.Chest.BonusSkill
+#        Adds one extra lockpicking skill point when a locked chest reward roll grants Titan shards.
+#        Default: 1 - on
+#                 0 - off
+#
+###################################################################################################################
+
+DiabloTitanHonor.Enable = 1
+DiabloTitanHonor.Quest.PerLevel = 1.0
+DiabloTitanHonor.Quest.Min = 1
+DiabloTitanHonor.Gather.Chance = 15
+DiabloTitanHonor.Gather.PerLevel = 1.0
+DiabloTitanHonor.Gather.Min = 1
+DiabloTitanHonor.Gather.Honor = 2.0
+DiabloTitanHonor.Gather.BonusSkill = 1
+TitanShard.Fishing.Chance = 15
+TitanShard.Fishing.PerLevel = 1.0
+TitanShard.Fishing.Min = 1
+TitanShard.Fishing.BonusSkill = 1
+TitanShard.Craft.Chance = 20
+TitanShard.Craft.PerLevel = 0.5
+TitanShard.Craft.Min = 1
+TitanShard.Craft.BonusSkill = 1
+TitanShard.Enchant.Chance = 20
+TitanShard.Enchant.PerLevel = 0.5
+TitanShard.Enchant.Min = 1
+TitanShard.Enchant.BonusSkill = 1
+TitanShard.Chest.Chance = 15
+TitanShard.Chest.PerLevel = 1.0
+TitanShard.Chest.Min = 1
+TitanShard.Chest.BonusSkill = 1

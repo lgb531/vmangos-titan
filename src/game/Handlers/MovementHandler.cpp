@@ -20,6 +20,7 @@
  */
 
 #include "Common.h"
+#include "CustomHardcore.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "Opcodes.h"
@@ -980,6 +981,9 @@ void WorldSession::HandleMountSpecialAnimOpcode(NullClientPacket const& /*packet
 
 void WorldSession::HandleSummonResponseOpcode(WorldPackets::Misc::SummonResponse const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::SUMMON))
+        return;
+
     if (!_player->IsAlive() || _player->IsInCombat())
         return;
 
@@ -1146,15 +1150,23 @@ void WorldSession::HandleMoverRelocation(Unit* pMover, MovementInfo& movementInf
                 // player can be alive if GM and God
                 if (!pPlayerMover->IsAlive())
                 {
-                    // change the death state to CORPSE to prevent the death timer from
-                    // starting in the next player update
-                    pPlayerMover->KillPlayer();
-                    pPlayerMover->BuildPlayerRepop();
+                    if (CustomHardcore::IsFallen(*pPlayerMover))
+                        CustomHardcore::EnsureFallenState(*pPlayerMover);
+                    else
+                    {
+                        // change the death state to CORPSE to prevent the death timer from
+                        // starting in the next player update
+                        pPlayerMover->KillPlayer();
+                        pPlayerMover->BuildPlayerRepop();
+                    }
                 }
             }
 
             // cancel the death timer here if started
             sLog.Player(this, LOG_MOVEMENT, LOG_LVL_MINIMAL, "[UNDERMAP/Teleport] Teleporting to graveyard.");
+            if (CustomHardcore::IsFallen(*pPlayerMover))
+                return;
+
             pPlayerMover->RepopAtGraveyard();
         }
     }

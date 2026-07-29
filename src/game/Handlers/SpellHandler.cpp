@@ -20,6 +20,8 @@
  */
 
 #include "Common.h"
+#include "CustomHardcore.h"
+#include "CustomHoradricCube.h"
 #include "DBCStores.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -36,6 +38,9 @@ using namespace Spells;
 void WorldSession::HandleUseItemOpcode(WorldPackets::Spell::UseItem const& packet)
 {
     Player* pUser = _player;
+
+    if (CustomHardcore::BlockIfFallen(*pUser, CustomHardcore::ActionBlock::GENERIC))
+        return;
 
     // ignore for remote control state
     if (!pUser->IsSelfMover())
@@ -63,6 +68,8 @@ void WorldSession::HandleUseItemOpcode(WorldPackets::Spell::UseItem const& packe
         return;
     }
 
+    uint32 const spellId = proto->Spells[packet.spellSlot].SpellId;
+
     // some item classes can be used only in equipped state
     if (proto->InventoryType != INVTYPE_NON_EQUIP && !pItem->IsEquipped())
     {
@@ -81,6 +88,20 @@ void WorldSession::HandleUseItemOpcode(WorldPackets::Spell::UseItem const& packe
     if (pItem->IsInTrade())
     {
         pUser->SendEquipError(EQUIP_ERR_ITEM_NOT_FOUND, pItem, nullptr);
+        return;
+    }
+
+    if (!CustomHoradricCube::CanUseHearthOrTeleportItem(*pUser, spellId))
+    {
+        pUser->SendEquipError(EQUIP_ERR_CANT_DO_RIGHT_NOW, pItem, nullptr);
+        if (SpellEntry const* spellInfo = sSpellMgr.GetSpellEntry(spellId))
+        {
+            SpellCastResult const castResult =
+                CustomHoradricCube::IsHoradricCityTeleportSpell(spellId) && pUser->IsInCombat()
+                    ? SPELL_FAILED_AFFECTING_COMBAT
+                    : SPELL_FAILED_DAMAGE_IMMUNE;
+            Spell::SendCastResult(_player, spellInfo, castResult);
+        }
         return;
     }
 
@@ -130,8 +151,7 @@ void WorldSession::HandleUseItemOpcode(WorldPackets::Spell::UseItem const& packe
         pUser->SendEquipError(EQUIP_ERR_NONE, pItem, nullptr);
 
         // send spell error
-        uint32 spellid = proto->Spells[packet.spellSlot].SpellId;
-        if (SpellEntry const* spellInfo = sSpellMgr.GetSpellEntry(spellid))
+        if (SpellEntry const* spellInfo = sSpellMgr.GetSpellEntry(spellId))
             Spell::SendCastResult(_player, spellInfo, itemCastCheckResult);
         return;
     }
@@ -229,6 +249,9 @@ void WorldSession::HandleOpenItemOpcode(WorldPackets::Spell::OpenItem const& pac
 
 void WorldSession::HandleGameObjectUseOpcode(WorldPackets::Misc::GameObjectUse const& packet)
 {
+    if (CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::GENERIC))
+        return;
+
     // ignore for remote control state
     if (!_player->IsSelfMover())
         return;
@@ -460,6 +483,17 @@ void WorldSession::HandleCancelChanneling(WorldPackets::Spell::CancelChanneling 
 
 void WorldSession::HandleSelfResOpcode(NullClientPacket const& /*packet*/)
 {
+    if (CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::RESURRECT))
+    {
+#if SUPPORTED_CLIENT_BUILD >= CLIENT_BUILD_1_6_1
+        _player->SetUInt32Value(PLAYER_SELF_RES_SPELL, 0);
+#else
+        _player->SetResurrectionSpellId(0);
+        _player->RemoveFlag(PLAYER_FLAGS, PLAYER_FLAGS_CAN_SELF_RESURRECT);
+#endif
+        return;
+    }
+
 // World of Warcraft Client Patch 1.6.0 (2005-07-12)
 // - Self-resurrection spells show their name on the button in the release spirit dialog.
 #if SUPPORTED_CLIENT_BUILD >= CLIENT_BUILD_1_6_1

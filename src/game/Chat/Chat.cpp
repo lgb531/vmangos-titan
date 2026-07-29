@@ -78,6 +78,15 @@ ChatCommand * ChatHandler::getCommandTable()
         { nullptr,      0,                    false, nullptr,                                          "", nullptr }
     };
 
+    static ChatCommand diabloCommandTable[] =
+    {
+        { "affix",      SEC_ADMINISTRATOR,    false, &ChatHandler::HandleDiabloAffixCommand,           ".diablo affix <itemId> [count]", nullptr },
+        { "enchant",    SEC_ADMINISTRATOR,    false, &ChatHandler::HandleDiabloEnchantCommand,         ".diablo enchant <equipmentSlot 0-18> <enchantId> [affixSlot 0-3]", nullptr },
+        { "mf",         SEC_ADMINISTRATOR,    false, &ChatHandler::HandleDiabloMagicFindCommand,       ".diablo mf", nullptr },
+        { "honor",      SEC_ADMINISTRATOR,    false, &ChatHandler::HandleDiabloHonorCommand,           ".diablo honor [+/-amount]", nullptr },
+        { nullptr,      0,                    false, nullptr,                                          "", nullptr }
+    };
+
     static ChatCommand botCommandTable[] =
     {
         { "add",        SEC_ADMINISTRATOR,      true,  &ChatHandler::HandleBotAddCommand,              "", nullptr },
@@ -1216,6 +1225,7 @@ ChatCommand * ChatHandler::getCommandTable()
         { "service",        SEC_ADMINISTRATOR,  true, nullptr,                                         "", serviceCommandTable  },
         { "bot",            SEC_ADMINISTRATOR,  true, nullptr,                              "Manage bots", botCommandTable      },
         { "ahbot",          SEC_ADMINISTRATOR,  true, nullptr,                            "Manage AH bot", ahbotCommandTable    },
+        { "diablo",         SEC_ADMINISTRATOR,  false, nullptr,                         "Manage Diablo item affixes", diabloCommandTable },
         { "partybot",       SEC_ADMINISTRATOR,  false, nullptr,                       "Manage party bots", partyBotCommandTable },
         { "battlebot",      SEC_ADMINISTRATOR,  true, nullptr,                      "Manage battle bots", battleBotCommandTable},
         { "world",          SEC_ADMINISTRATOR,  false, nullptr,                                        "", worldCommandTable    },

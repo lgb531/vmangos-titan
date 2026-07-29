@@ -20,6 +20,9 @@
  */
 
 #include "Spell.h"
+#include "CustomHoradricCube.h"
+#include "CustomItemAffixMgr.h"
+#include "CustomRuneWordMgr.h"
 #include "Log.h"
 #include "Opcodes.h"
 #include "CharacterDatabaseCache.h"
@@ -3129,6 +3132,7 @@ void Spell::SetTargetMap(SpellEffectIndex effIndex, uint32 targetMode, UnitList&
                 case SPELL_EFFECT_STUCK:
                 case SPELL_EFFECT_DESTROY_ALL_TOTEMS:
                 case SPELL_EFFECT_SKILL:
+                case SPELL_EFFECT_CUSTOM_HORADRIC_CUBE:
                     if (m_casterUnit)
                         targetUnitMap.push_back(m_casterUnit);
                     break;
@@ -3144,6 +3148,9 @@ void Spell::SetTargetMap(SpellEffectIndex effIndex, uint32 targetMode, UnitList&
                 case SPELL_EFFECT_ENCHANT_ITEM_TEMPORARY:
                 case SPELL_EFFECT_DISENCHANT:
                 case SPELL_EFFECT_FEED_PET:
+                case SPELL_EFFECT_CUSTOM_ITEM_AFFIX_REROLL:
+                case SPELL_EFFECT_CUSTOM_RUNE_WORD:
+                case SPELL_EFFECT_CUSTOM_ITEM_EQUIP_SPELL_ENCHANT:
                     if (m_targets.getItemTarget())
                         AddItemTarget(m_targets.getItemTarget(), effIndex);
                     break;
@@ -5113,6 +5120,22 @@ void Spell::TakeCastItem()
     if (!m_CastItem || !m_caster->IsPlayer())
         return;
 
+    // 自定义消耗品只有在目标修改完整写入后才允许扣除。
+    if (m_spellInfo->HasEffect(SPELL_EFFECT_CUSTOM_ITEM_AFFIX_REROLL) &&
+        !m_customItemAffixRerollSucceeded)
+        return;
+    if (m_spellInfo->HasEffect(SPELL_EFFECT_CUSTOM_RUNE_WORD) &&
+        !m_customRuneWordSucceeded)
+        return;
+    if (m_spellInfo->HasEffect(SPELL_EFFECT_CUSTOM_UTILITY_RUNE) &&
+        !m_customUtilityRuneSucceeded)
+        return;
+    if (m_spellInfo->HasEffect(SPELL_EFFECT_CUSTOM_ITEM_EQUIP_SPELL_ENCHANT) &&
+        !m_customItemEquipSpellEnchantSucceeded)
+        return;
+    if (m_spellInfo->HasEffect(SPELL_EFFECT_CUSTOM_HORADRIC_CUBE))
+        return;
+
     // not remove cast item at triggered spell (equipping, weapon damage, etc)
     if (m_IsTriggeredSpell && !(m_targets.m_targetMask & TARGET_FLAG_TRADE_ITEM))
         return;
@@ -5443,6 +5466,20 @@ SpellCastResult Spell::CheckCast(bool strict)
             return SPELL_FAILED_DONT_REPORT;
         else
             return SPELL_FAILED_CASTER_DEAD;
+    }
+
+    if (!m_IsTriggeredSpell)
+    {
+        if (Player* playerCaster = m_caster->ToPlayer())
+        {
+            if (!CustomHoradricCube::CanUseHearthOrTeleportItem(*playerCaster, m_spellInfo->Id))
+            {
+                if (CustomHoradricCube::IsHoradricCityTeleportSpell(m_spellInfo->Id) && playerCaster->IsInCombat())
+                    return SPELL_FAILED_AFFECTING_COMBAT;
+
+                return SPELL_FAILED_DAMAGE_IMMUNE;
+            }
+        }
     }
 
     // check global cooldown
@@ -5873,6 +5910,105 @@ SpellCastResult Spell::CheckCast(bool strict)
         // for effects of spells that have only one target
         switch (m_spellInfo->Effect[i])
         {
+            case SPELL_EFFECT_CUSTOM_ITEM_AFFIX_REROLL:
+            {
+                Player* player = m_caster->ToPlayer();
+                Item* targetItem = m_targets.getItemTarget();
+                uint32 const castItemId = m_CastItem ? m_CastItem->GetEntry() : 0;
+
+                if (!player || !targetItem || targetItem == m_CastItem || targetItem->GetOwner() != player)
+                    return SPELL_FAILED_BAD_TARGETS;
+
+                if (m_spellInfo->Id == 51013 && castItemId == 42113 &&
+                    m_spellInfo->EffectMiscValue[i] == 13)
+                {
+                    if (!sCustomItemAffixMgr.CanAddAffix(*targetItem))
+                        return SPELL_FAILED_ITEM_ALREADY_ENCHANTED;
+                    break;
+                }
+
+                CustomItemAffixRerollMode mode;
+                if (!sCustomItemAffixMgr.TryGetRerollMode(
+                        m_spellInfo->Id, castItemId, m_spellInfo->EffectMiscValue[i], mode) ||
+                    !sCustomItemAffixMgr.CanReroll(*targetItem, mode))
+                    return SPELL_FAILED_BAD_TARGETS;
+
+                break;
+            }
+            case SPELL_EFFECT_CUSTOM_RUNE_WORD:
+            {
+                Player* player = m_caster->ToPlayer();
+                Item* targetItem = m_targets.getItemTarget();
+                if (!player || !targetItem || targetItem == m_CastItem ||
+                    targetItem->GetOwnerGuid() != player->GetObjectGuid() ||
+                    m_spellInfo->EffectMiscValue[i] <= 0)
+                    return SPELL_FAILED_BAD_TARGETS;
+
+                uint32 const runeWordEntry = uint32(m_spellInfo->EffectMiscValue[i]);
+                if (!sCustomRuneWordMgr.CanApply(*targetItem, runeWordEntry))
+                    return SPELL_FAILED_BAD_TARGETS;
+
+                break;
+            }
+            case SPELL_EFFECT_CUSTOM_HORADRIC_CUBE:
+            {
+                Player* player = m_caster->ToPlayer();
+                if (!player || !CustomHoradricCube::IsHoradricCubeItem(m_CastItem) ||
+                    !CustomHoradricCube::IsHoradricCubeSpell(m_spellInfo->Id))
+                    return SPELL_FAILED_BAD_TARGETS;
+
+                break;
+            }
+            case SPELL_EFFECT_CUSTOM_UTILITY_RUNE:
+            {
+                Player* player = m_caster->ToPlayer();
+                uint32 const castItemId = m_CastItem ? m_CastItem->GetEntry() : 0;
+                bool validRune = false;
+                switch (m_spellInfo->EffectMiscValue[i])
+                {
+                    case 3:
+                        validRune = m_spellInfo->Id == 51022 && castItemId == 42122;
+                        break;
+                    case 4:
+                        validRune = m_spellInfo->Id == 51023 && castItemId == 42123;
+                        break;
+                    case 5:
+                        validRune = m_spellInfo->Id == 51024 && castItemId == 42124;
+                        break;
+                    default:
+                        break;
+                }
+
+                if (!player || !validRune || !player->IsAlive() ||
+                    player->GetLevel() >= sWorld.getConfig(CONFIG_UINT32_MAX_PLAYER_LEVEL))
+                    return SPELL_FAILED_BAD_TARGETS;
+
+                break;
+            }
+            case SPELL_EFFECT_CUSTOM_ITEM_EQUIP_SPELL_ENCHANT:
+            {
+                Player* player = m_caster->ToPlayer();
+                Item* targetItem = m_targets.getItemTarget();
+                if (!player || !targetItem || targetItem == m_CastItem ||
+                    targetItem->GetOwnerGuid() != player->GetObjectGuid() ||
+                    m_spellInfo->EffectMiscValue[i] <= 0)
+                    return SPELL_FAILED_BAD_TARGETS;
+
+                uint32 const enchantmentId = uint32(m_spellInfo->EffectMiscValue[i]);
+                if (!sCustomItemAffixMgr.IsSupportedEquipSpellEnchantment(enchantmentId) ||
+                    !targetItem->GetProto() ||
+                    !sCustomItemAffixMgr.CanGenerateFor(*targetItem->GetProto()))
+                    return SPELL_FAILED_BAD_TARGETS;
+
+                if (sCustomItemAffixMgr.HasCustomEnchantmentSlot(*targetItem, enchantmentId))
+                    return SPELL_FAILED_ITEM_ALREADY_ENCHANTED;
+
+                EnchantmentSlot propSlot = PROP_ENCHANTMENT_SLOT_0;
+                if (!sCustomItemAffixMgr.FindFirstEmptyCustomEnchantmentSlot(*targetItem, propSlot))
+                    return SPELL_FAILED_ITEM_ALREADY_ENCHANTED;
+
+                break;
+            }
             case SPELL_EFFECT_RESURRECT:
             case SPELL_EFFECT_RESURRECT_NEW:
             {
