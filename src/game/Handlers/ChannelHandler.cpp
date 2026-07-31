@@ -22,7 +22,16 @@
 #include "ObjectMgr.h"                                      // for normalizePlayerName
 #include "ChannelMgr.h"
 #include "Chat.h"
+#include "CustomTitanUI.h"
 #include "World.h"
+
+namespace
+{
+    bool IsTitanRpcChannel(std::string const& channelName)
+    {
+        return CustomTitanUI::IsRpcChannel(channelName);
+    }
+}
 
 void WorldSession::HandleJoinChannelOpcode(WorldPackets::Channel::JoinChannel const& packet)
 {
@@ -55,6 +64,9 @@ void WorldSession::HandleLeaveChannelOpcode(WorldPackets::Channel::LeaveChannel 
     if (packet.channelName.empty())
         return;
 
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     PlayerPointer player = GetPlayerPointer();
     if (ChannelMgr* cMgr = channelMgr(player->GetTeam()))
     {
@@ -74,6 +86,9 @@ void WorldSession::HandleLeaveChannelOpcode(WorldPackets::Channel::LeaveChannel 
 
 void WorldSession::HandleChannelListOpcode(WorldPackets::Channel::ChannelList const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     PlayerPointer player = GetPlayerPointer();
     if (ChannelMgr* cMgr = channelMgr(player->GetTeam()))
     {
@@ -84,6 +99,9 @@ void WorldSession::HandleChannelListOpcode(WorldPackets::Channel::ChannelList co
 
 void WorldSession::HandleChannelPasswordOpcode(WorldPackets::Channel::ChannelPassword const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     PlayerPointer player = GetPlayerPointer();
     if (ChannelMgr* cMgr = channelMgr(player->GetTeam()))
     {
@@ -94,6 +112,9 @@ void WorldSession::HandleChannelPasswordOpcode(WorldPackets::Channel::ChannelPas
 
 void WorldSession::HandleChannelSetOwnerOpcode(WorldPackets::Channel::ChannelSetOwner const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -107,6 +128,9 @@ void WorldSession::HandleChannelSetOwnerOpcode(WorldPackets::Channel::ChannelSet
 
 void WorldSession::HandleChannelOwnerOpcode(WorldPackets::Channel::ChannelOwner const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     PlayerPointer player = GetPlayerPointer();
     if (ChannelMgr* cMgr = channelMgr(player->GetTeam()))
     {
@@ -117,6 +141,9 @@ void WorldSession::HandleChannelOwnerOpcode(WorldPackets::Channel::ChannelOwner 
 
 void WorldSession::HandleChannelModeratorOpcode(WorldPackets::Channel::ChannelModerator const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -130,6 +157,9 @@ void WorldSession::HandleChannelModeratorOpcode(WorldPackets::Channel::ChannelMo
 
 void WorldSession::HandleChannelUnmoderatorOpcode(WorldPackets::Channel::ChannelUnmoderator const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -143,6 +173,9 @@ void WorldSession::HandleChannelUnmoderatorOpcode(WorldPackets::Channel::Channel
 
 void WorldSession::HandleChannelMuteOpcode(WorldPackets::Channel::ChannelMute const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -156,6 +189,9 @@ void WorldSession::HandleChannelMuteOpcode(WorldPackets::Channel::ChannelMute co
 
 void WorldSession::HandleChannelUnmuteOpcode(WorldPackets::Channel::ChannelUnmute const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -169,6 +205,9 @@ void WorldSession::HandleChannelUnmuteOpcode(WorldPackets::Channel::ChannelUnmut
 
 void WorldSession::HandleChannelInviteOpcode(WorldPackets::Channel::ChannelInvite const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -185,6 +224,9 @@ void WorldSession::HandleChannelInviteOpcode(WorldPackets::Channel::ChannelInvit
 
 void WorldSession::HandleChannelKickOpcode(WorldPackets::Channel::ChannelKick const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -198,6 +240,9 @@ void WorldSession::HandleChannelKickOpcode(WorldPackets::Channel::ChannelKick co
 
 void WorldSession::HandleChannelBanOpcode(WorldPackets::Channel::ChannelBan const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -211,6 +256,9 @@ void WorldSession::HandleChannelBanOpcode(WorldPackets::Channel::ChannelBan cons
 
 void WorldSession::HandleChannelUnbanOpcode(WorldPackets::Channel::ChannelUnban const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     if (!normalizePlayerName(const_cast<std::string&>(packet.playerName)))
         return;
 
@@ -224,6 +272,9 @@ void WorldSession::HandleChannelUnbanOpcode(WorldPackets::Channel::ChannelUnban 
 
 void WorldSession::HandleChannelAnnouncementsOpcode(WorldPackets::Channel::ChannelAnnouncements const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     PlayerPointer player = GetPlayerPointer();
     if (ChannelMgr* cMgr = channelMgr(player->GetTeam()))
     {
@@ -234,6 +285,9 @@ void WorldSession::HandleChannelAnnouncementsOpcode(WorldPackets::Channel::Chann
 
 void WorldSession::HandleChannelModerateOpcode(WorldPackets::Channel::ChannelModerate const& packet)
 {
+    if (IsTitanRpcChannel(packet.channelName))
+        return;
+
     PlayerPointer player = GetPlayerPointer();
     if (ChannelMgr* cMgr = channelMgr(player->GetTeam()))
     {
@@ -241,4 +295,3 @@ void WorldSession::HandleChannelModerateOpcode(WorldPackets::Channel::ChannelMod
             chn->Moderate(player->GetObjectGuid());
     }
 }
-

@@ -39,6 +39,7 @@ namespace CustomHoradricCube
     bool IsHoradricCubeGuid(Player const& player, ObjectGuid cubeGuid);
     bool IsBlockedByImmuneTeleportAura(Player const& player);
     bool CanUseHearthOrTeleportItem(Player& player, uint32 spellEntry, bool notify = true);
+    void SendHearthCooldownIcon(Player& player);
     bool HandleSpellEffect(Player& player, Item* cube, uint32 spellEntry);
     // 登录/创建后调用：没有则补 1 个，多于 1 个则销毁多余（唯一）。
     void EnsurePlayerHasCube(Player& player);

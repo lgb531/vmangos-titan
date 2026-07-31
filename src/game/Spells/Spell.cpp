@@ -23,6 +23,7 @@
 #include "CustomHoradricCube.h"
 #include "CustomItemAffixMgr.h"
 #include "CustomRuneWordMgr.h"
+#include "CustomTitanUI.h"
 #include "Log.h"
 #include "Opcodes.h"
 #include "CharacterDatabaseCache.h"
@@ -3458,6 +3459,8 @@ SpellCastResult Spell::prepare(Aura* triggeredByAura, uint32 chance)
         {
             // will show cast bar
             SendSpellStart();
+            if (m_casterUnit)
+                CustomTitanUI::NotifyTargetCastStart(*m_casterUnit, *this);
             // add gcd server side (client side is handled by client itself)
             if (!m_caster->IsPlayer() || !static_cast<Player*>(m_caster)->HasCheatOption(PLAYER_CHEAT_NO_COOLDOWN))
                 m_caster->AddGCD(m_spellInfo);
@@ -3965,6 +3968,10 @@ void Spell::SendSpellCooldown()
             return;
 
     m_caster->AddCooldown(m_spellInfo, m_CastItem ? m_CastItem->GetProto() : nullptr, m_spellInfo->HasAttribute(SPELL_ATTR_COOLDOWN_ON_EVENT));
+
+    if (Player* player = m_caster->ToPlayer())
+        if (m_spellInfo->Id == CustomHoradricCube::HORADRIC_CUBE_HEARTH_SPELL_ENTRY && CustomHoradricCube::IsHoradricCubeItem(m_CastItem))
+            CustomHoradricCube::SendHearthCooldownIcon(*player);
 }
 
 void Spell::update(uint32 difftime)
@@ -4296,6 +4303,9 @@ void Spell::finish(bool ok)
 
     if (m_spellState == SPELL_STATE_FINISHED)
         return;
+
+    if (m_casterUnit && !m_IsTriggeredSpell && !IsAutoRepeat() && !m_spellInfo->IsNextMeleeSwingSpell())
+        CustomTitanUI::NotifyTargetCastStop(*m_casterUnit, m_spellInfo->Id);
 
     m_spellState = SPELL_STATE_FINISHED;
 
@@ -4992,6 +5002,8 @@ void Spell::SendChannelStart(uint32 duration)
     }
 
     m_timer = duration;
+    if (m_casterUnit)
+        CustomTitanUI::NotifyTargetCastStart(*m_casterUnit, *this, duration);
 
 #if SUPPORTED_CLIENT_BUILD > CLIENT_BUILD_1_11_2
     // TODO: Investigate when exactly this packet should be sent.

@@ -128,7 +128,9 @@ Progression.h
 !/docs/README.md
 *.md
 
+/client/
 /scripts/*
+!/scripts/stop.sh
 /output/*
 /contrib/diablo/*
 .playwright-cli/

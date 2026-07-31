@@ -20,9 +20,11 @@
 #include "Packets/Item.h"
 #include "Player.h"
 #include "SharedDefines.h"
+#include "SpellMgr.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 
+#include <algorithm>
 #include <memory>
 #include <sstream>
 
@@ -57,6 +59,7 @@ namespace CustomHoradricCube
             ACTION_OPEN_TITAN_SHARD_MENU = 18,
             ACTION_TITAN_SHARD_INFO_LINE = 19,
             ACTION_HARDCORE_INFO_LINE = 20,
+            ACTION_CITY_COOLDOWN_INFO_LINE = 21,
 
             ACTION_TELEPORT_ORGRIMMAR = 100,
             ACTION_TELEPORT_UNDERCITY = 101,
@@ -390,10 +393,46 @@ namespace CustomHoradricCube
             menu.AddMenuItem(GOSSIP_ICON_CHAT, "关闭方块", HORADRIC_CUBE_GOSSIP_SENDER, ACTION_CLOSE);
         }
 
+        std::string FormatCooldown(Milliseconds remaining)
+        {
+            uint64 totalSeconds = uint64((remaining.count() + 999) / 1000);
+            uint64 const minutes = totalSeconds / 60;
+            uint64 const seconds = totalSeconds % 60;
+
+            std::ostringstream text;
+            if (minutes)
+                text << minutes << "分" << seconds << "秒";
+            else
+                text << seconds << "秒";
+            return text.str();
+        }
+
+        Milliseconds GetCityTeleportCooldownRemaining(Player const& player)
+        {
+            size_t count = 0;
+            HoradricTeleportDestination const* destinations = GetTeleportDestinations(count);
+
+            Milliseconds remaining(0);
+            for (size_t i = 0; i < count; ++i)
+            {
+                SpellEntry const* spellEntry = sSpellMgr.GetSpellEntry(destinations[i].spellEntry);
+                remaining = std::max(remaining, player.GetSpellCooldownRemaining(spellEntry));
+            }
+
+            return remaining;
+        }
+
         void OpenCityMenu(Player& player, ObjectGuid cubeGuid)
         {
             player.PlayerTalkClass->ClearMenus();
             GossipMenu& menu = player.PlayerTalkClass->GetGossipMenu();
+
+            Milliseconds const remaining = GetCityTeleportCooldownRemaining(player);
+            if (remaining.count() > 0)
+            {
+                std::string cooldownText = "主城传送冷却剩余：" + FormatCooldown(remaining);
+                menu.AddMenuItem(GOSSIP_ICON_CHAT, cooldownText.c_str(), HORADRIC_CUBE_GOSSIP_SENDER, ACTION_CITY_COOLDOWN_INFO_LINE);
+            }
 
             if (player.GetTeam() == HORDE)
             {
@@ -459,7 +498,7 @@ namespace CustomHoradricCube
             if (!CustomTitanShard::IsEnabled())
                 menu.AddMenuItem(GOSSIP_ICON_CHAT, "泰坦碎片系统当前未开启。", HORADRIC_CUBE_GOSSIP_SENDER, ACTION_TITAN_SHARD_INFO_LINE);
 
-            menu.AddMenuItem(GOSSIP_ICON_CHAT, "任务：完成任务时按任务等级获得泰坦碎片。", HORADRIC_CUBE_GOSSIP_SENDER, ACTION_TITAN_SHARD_INFO_LINE);
+            menu.AddMenuItem(GOSSIP_ICON_CHAT, "任务：完成任务时按任务等级获得泰坦碎片牌子，右键使用后存入余额。", HORADRIC_CUBE_GOSSIP_SENDER, ACTION_TITAN_SHARD_INFO_LINE);
             menu.AddMenuItem(GOSSIP_ICON_CHAT, "泰坦采矿：采矿时有概率获得泰坦碎片。", HORADRIC_CUBE_GOSSIP_SENDER, ACTION_TITAN_SHARD_INFO_LINE);
             menu.AddMenuItem(GOSSIP_ICON_CHAT, "泰坦采药：采药时有概率获得泰坦碎片。", HORADRIC_CUBE_GOSSIP_SENDER, ACTION_TITAN_SHARD_INFO_LINE);
             menu.AddMenuItem(GOSSIP_ICON_CHAT, "泰坦剥皮：剥皮时有概率获得泰坦碎片。", HORADRIC_CUBE_GOSSIP_SENDER, ACTION_TITAN_SHARD_INFO_LINE);
@@ -615,6 +654,14 @@ namespace CustomHoradricCube
             if (!CheckCityTeleport(player, destination))
                 return;
 
+            Milliseconds const remaining = GetCityTeleportCooldownRemaining(player);
+            if (remaining.count() > 0)
+            {
+                player.GetSession()->SendNotification("主城传送冷却剩余：%s。", FormatCooldown(remaining).c_str());
+                OpenCityMenu(player, cubeGuid);
+                return;
+            }
+
             player.PlayerTalkClass->CloseGossip();
 
             SpellCastResult const result = player.CastSpell(&player, destination.spellEntry, false, cube);
@@ -722,6 +769,16 @@ namespace CustomHoradricCube
         }
 
         return true;
+    }
+
+    void SendHearthCooldownIcon(Player& player)
+    {
+        SpellEntry const* hearthSpell = sSpellMgr.GetSpellEntry(HORADRIC_CUBE_HEARTH_SPELL_ENTRY);
+        Milliseconds remaining = player.GetSpellCooldownRemaining(hearthSpell);
+        if (remaining.count() <= 0 || remaining == Milliseconds::max())
+            remaining = Milliseconds(15 * MINUTE * IN_MILLISECONDS);
+
+        player.SendSpellCooldown(HORADRIC_CUBE_SPELL_ENTRY, remaining, player.GetObjectGuid());
     }
 
     bool HandleSpellEffect(Player& player, Item* cube, uint32 spellEntry)
@@ -850,6 +907,7 @@ namespace CustomHoradricCube
                 CastHearthHome(player, cubeGuid);
                 return true;
             case ACTION_OPEN_CITY_MENU:
+            case ACTION_CITY_COOLDOWN_INFO_LINE:
                 OpenCityMenu(player, cubeGuid);
                 return true;
             case ACTION_OPEN_RUNE_WORD_VENDOR:

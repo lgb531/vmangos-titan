@@ -22,6 +22,7 @@
 #include "Common.h"
 #include "CustomHardcore.h"
 #include "CustomHoradricCube.h"
+#include "CustomTitanShard.h"
 #include "DBCStores.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -155,6 +156,9 @@ void WorldSession::HandleUseItemOpcode(WorldPackets::Spell::UseItem const& packe
             Spell::SendCastResult(_player, spellInfo, itemCastCheckResult);
         return;
     }
+
+    if (CustomTitanShard::HandleTokenUse(*pUser, pItem))
+        return;
 
     pUser->CastItemUseSpell(pItem, const_cast<SpellCastTargets&>(packet.targets));
 }

@@ -13,7 +13,6 @@
 #include "Log.h"
 #include "ObjectMgr.h"
 #include "Player.h"
-#include "QuestDef.h"
 #include "SharedDefines.h"
 #include "SpellMgr.h"
 #include "Unit.h"
@@ -32,8 +31,11 @@ namespace CustomTitanShard
 {
     namespace
     {
-        constexpr char TITAN_SHARD_ADDON_PREFIX[] = "TITAN_SHARD";
-        constexpr size_t MAX_ADDON_VENDOR_PAYLOAD_LENGTH = 220;
+        constexpr char TITAN_ADDON_PREFIX[] = "TITAN";
+        constexpr uint32 TITAN_SHARD_TOKEN_ITEM_ENTRY = 42600;
+        constexpr uint32 TITAN_EMBER_TOKEN_ITEM_ENTRY = 42601;
+        constexpr uint32 TITAN_SHARD_TOKEN_VALUE = 1;
+        constexpr uint32 TITAN_EMBER_TOKEN_VALUE = 100;
 
         using VendorShardItemsByVendor = std::unordered_map<uint32, VendorShardItemList>;
         VendorShardItemsByVendor s_vendorShardItems;
@@ -51,7 +53,7 @@ namespace CustomTitanShard
                 return;
 
             std::ostringstream payload;
-            payload << TITAN_SHARD_ADDON_PREFIX << '\t' << payloadText;
+            payload << TITAN_ADDON_PREFIX << '\t' << payloadText;
 
             WorldPacket data;
             ChatHandler::BuildChatPacket(data, CHAT_MSG_WHISPER, payload.str().c_str(), LANG_ADDON,
@@ -201,40 +203,6 @@ namespace CustomTitanShard
             return player.UpdateSkill(skillId, step ? step : 1);
         }
 
-        uint32 QuestShardAmount(Quest const& quest, Player const& player)
-        {
-            uint32 level = quest.GetQuestLevel();
-            if (!level)
-                level = player.GetLevel();
-
-            float const perLevel = sWorld.getConfig(CONFIG_FLOAT_DIABLO_TITAN_QUEST_HONOR_PER_LEVEL);
-            uint32 const minAmount = sWorld.getConfig(CONFIG_UINT32_DIABLO_TITAN_QUEST_HONOR_MIN);
-            return ToShardAmount(float(level) * perLevel, minAmount);
-        }
-
-        std::string FactionNameFor(Player const& player, FactionEntry const& factionEntry)
-        {
-            LocaleConstant locale = LOCALE_enUS;
-            if (WorldSession const* session = player.GetSession())
-                locale = session->GetSessionDbcLocale();
-
-            if (locale < MAX_LOCALE && !factionEntry.name[locale].empty())
-                return factionEntry.name[locale];
-
-            if (!factionEntry.name[LOCALE_enUS].empty())
-                return factionEntry.name[LOCALE_enUS];
-
-            for (uint32 i = 0; i < MAX_LOCALE; ++i)
-            {
-                if (!factionEntry.name[i].empty())
-                    return factionEntry.name[i];
-            }
-
-            std::ostringstream fallback;
-            fallback << "阵营" << factionEntry.ID;
-            return fallback.str();
-        }
-
         uint32 GatherShardAmount(uint32 reqSkillValue)
         {
             uint32 const contentLevel = SkillToContentLevel(reqSkillValue);
@@ -299,30 +267,27 @@ namespace CustomTitanShard
             return SkillToContentLevel(reqSkillValue);
         }
 
-        bool IsAddonRequest(std::string const& message, std::string& payload)
+        bool GetTokenInfo(uint32 itemEntry, uint32& valuePerItem, char const*& displayName, char const*& reason)
         {
-            std::string const prefix = TITAN_SHARD_ADDON_PREFIX;
-            if (message.compare(0, prefix.size(), prefix) != 0)
-                return false;
-
-            if (message.size() == prefix.size())
+            switch (itemEntry)
             {
-                payload.clear();
-                return true;
+                case TITAN_SHARD_TOKEN_ITEM_ENTRY:
+                    valuePerItem = TITAN_SHARD_TOKEN_VALUE;
+                    displayName = "泰坦碎片";
+                    reason = "TokenShard";
+                    return true;
+                case TITAN_EMBER_TOKEN_ITEM_ENTRY:
+                    valuePerItem = TITAN_EMBER_TOKEN_VALUE;
+                    displayName = "泰坦余烬";
+                    reason = "TokenEmber";
+                    return true;
+                default:
+                    valuePerItem = 0;
+                    displayName = "";
+                    reason = "";
+                    return false;
             }
-
-            char const separator = message[prefix.size()];
-            if (separator != '\t' && separator != ' ')
-                return false;
-
-            payload = message.substr(prefix.size() + 1);
-            return true;
         }
-    }
-
-    char const* AddonPrefix()
-    {
-        return TITAN_SHARD_ADDON_PREFIX;
     }
 
     bool IsEnabled()
@@ -478,144 +443,69 @@ namespace CustomTitanShard
         return true;
     }
 
+    bool IsTokenItem(Item const* item)
+    {
+        if (!item)
+            return false;
+
+        uint32 valuePerItem = 0;
+        char const* displayName = nullptr;
+        char const* reason = nullptr;
+        return GetTokenInfo(item->GetEntry(), valuePerItem, displayName, reason);
+    }
+
+    bool HandleTokenUse(Player& player, Item* item)
+    {
+        if (!item)
+            return false;
+
+        uint32 valuePerItem = 0;
+        char const* displayName = nullptr;
+        char const* reason = nullptr;
+        if (!GetTokenInfo(item->GetEntry(), valuePerItem, displayName, reason))
+            return false;
+
+        if (!IsEnabled())
+        {
+            if (WorldSession* session = player.GetSession())
+                session->SendNotification("泰坦碎片系统当前未开启，未消耗%s。", displayName);
+            return true;
+        }
+
+        uint32 const itemEntry = item->GetEntry();
+        uint32 const count = item->GetCount();
+        if (!count)
+            return true;
+
+        uint32 const before = player.GetTitanShards();
+        uint32 const maxAmount = std::numeric_limits<uint32>::max();
+        uint64 const room = uint64(maxAmount) - before;
+        uint32 const usableCount = std::min<uint32>(count, uint32(room / valuePerItem));
+        if (!usableCount)
+        {
+            if (WorldSession* session = player.GetSession())
+                session->SendNotification("泰坦碎片余额已达到上限，未消耗%s。", displayName);
+            return true;
+        }
+
+        uint32 const amount = usableCount * valuePerItem;
+        if (!Add(player, amount, reason, itemEntry))
+            return true;
+
+        uint32 destroyCount = usableCount;
+        player.DestroyItemCount(item, destroyCount, true);
+
+        sLog.Out(LOG_BASIC, LOG_LVL_DETAIL,
+                 "TitanShard token: player %s item %u count %u value %u balance %u -> %u.",
+                 player.GetName(), itemEntry, usableCount, valuePerItem, before, player.GetTitanShards());
+        return true;
+    }
+
     void SendAddonBalance(Player& player)
     {
         std::ostringstream payload;
-        payload << "BALANCE " << player.GetTitanShards();
+        payload << "CURRENCY SHARD " << player.GetTitanShards();
         SendAddonPayload(player, payload.str());
-    }
-
-    void SendAddonVendorItems(Player& player, uint32 vendorEntry)
-    {
-        std::ostringstream vendorPayload;
-        vendorPayload << "VENDOR " << vendorEntry << ' ' << player.GetTitanShards();
-        SendAddonPayload(player, vendorPayload.str());
-
-        if (VendorShardItemList const* items = GetVendorItems(vendorEntry))
-        {
-            std::ostringstream headerStream;
-            headerStream << "VITEMS " << vendorEntry << " SHARD";
-            std::string const header = headerStream.str();
-
-            std::string chunk = header;
-            bool hasItemsInChunk = false;
-
-            for (VendorShardItem const& item : *items)
-            {
-                std::ostringstream tokenStream;
-                tokenStream << ' ' << item.itemEntry << ':' << item.shardCost;
-                std::string const token = tokenStream.str();
-
-                if (hasItemsInChunk && chunk.size() + token.size() > MAX_ADDON_VENDOR_PAYLOAD_LENGTH)
-                {
-                    SendAddonPayload(player, chunk);
-                    chunk = header;
-                    hasItemsInChunk = false;
-                }
-
-                chunk += token;
-                hasItemsInChunk = true;
-            }
-
-            if (hasItemsInChunk)
-                SendAddonPayload(player, chunk);
-        }
-
-        std::ostringstream endPayload;
-        endPayload << "VEND " << vendorEntry;
-        SendAddonPayload(player, endPayload.str());
-    }
-
-    void SendAddonQuestReward(Player& player, Quest const* quest)
-    {
-        if (!quest)
-            return;
-
-        uint32 const shardAmount = IsEnabled() ? QuestShardAmount(*quest, player) : 0;
-
-        std::ostringstream rewardPayload;
-        rewardPayload << "QREWARD " << quest->GetQuestId() << ' ' << shardAmount;
-        SendAddonPayload(player, rewardPayload.str());
-
-        for (int i = 0; i < QUEST_REPUTATIONS_COUNT; ++i)
-        {
-            uint32 const factionId = quest->RewRepFaction[i];
-            if (!factionId || !quest->RewRepValue[i])
-                continue;
-
-            FactionEntry const* factionEntry = sObjectMgr.GetFactionEntry(factionId);
-            if (!factionEntry)
-                continue;
-
-            int32 const rep = player.CalculateReputationGain(REPUTATION_SOURCE_QUEST, quest->RewRepValue[i],
-                                                             factionId, player.GetQuestLevelForPlayer(quest));
-            if (!rep)
-                continue;
-
-            std::ostringstream repPayload;
-            repPayload << "QREP " << quest->GetQuestId() << ' ' << factionId << ' ' << rep << ' '
-                       << FactionNameFor(player, *factionEntry);
-            SendAddonPayload(player, repPayload.str());
-        }
-    }
-
-    bool HandleAddonMessage(Player& player, std::string const& message)
-    {
-        std::string payload;
-        if (!IsAddonRequest(message, payload))
-            return false;
-
-        std::istringstream input(payload);
-        std::string command;
-        input >> command;
-        if (command == "PRICE")
-        {
-            uint32 vendorEntry = 0;
-            uint32 itemEntry = 0;
-            input >> vendorEntry >> itemEntry;
-
-            uint32 shardCost = 0;
-            GetVendorItemCost(vendorEntry, itemEntry, shardCost);
-
-            std::ostringstream response;
-            response << "PRICE " << vendorEntry << ' ' << itemEntry << ' ' << shardCost;
-            SendAddonPayload(player, response.str());
-            return true;
-        }
-
-        if (command == "VENDOR" || command == "VITEMS")
-        {
-            uint32 vendorEntry = 0;
-            input >> vendorEntry;
-
-            if (vendorEntry)
-                SendAddonVendorItems(player, vendorEntry);
-            else
-                SendAddonBalance(player);
-
-            return true;
-        }
-
-        if (command == "QINFO")
-        {
-            uint32 questId = 0;
-            input >> questId;
-            if (!questId)
-                return true;
-
-            Quest const* quest = sObjectMgr.GetQuestTemplate(questId);
-            if (!quest)
-                return true;
-
-            QuestStatus const status = player.GetQuestStatus(questId);
-            if (status != QUEST_STATUS_NONE || player.CanSeeStartQuest(quest))
-                SendAddonQuestReward(player, quest);
-
-            return true;
-        }
-
-        SendAddonBalance(player);
-        return true;
     }
 
     VendorShardItemList const* GetVendorItems(uint32 vendorEntry)
@@ -638,30 +528,6 @@ namespace CustomTitanShard
 
         shardCost = itr->second;
         return true;
-    }
-
-    void OnQuestRewarded(Player& player, Quest const* quest, WorldObject* questEnder)
-    {
-        if (!IsEnabled() || !quest)
-            return;
-
-        uint32 const amount = QuestShardAmount(*quest, player);
-        if (!amount)
-            return;
-
-        uint32 sourceId = 0;
-        if (questEnder && questEnder->GetTypeId() == TYPEID_UNIT)
-            sourceId = static_cast<Unit*>(questEnder)->GetEntry();
-
-        if (!Add(player, amount, "Quest", quest->GetQuestId()))
-            return;
-
-        if (WorldSession* session = player.GetSession())
-            session->SendNotification("任务奖励泰坦碎片 +%u，当前 %u。", amount, player.GetTitanShards());
-
-        sLog.Out(LOG_BASIC, LOG_LVL_DETAIL,
-                 "TitanShard quest: player %s quest %u questLevel %u shard +%u source %u.",
-                 player.GetName(), quest->GetQuestId(), quest->GetQuestLevel(), amount, sourceId);
     }
 
     void OnGatherSkill(Player& player, uint32 skillId, uint32 reqSkillValue)

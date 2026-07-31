@@ -30,6 +30,7 @@ set (game_SRCS
     CustomItemAffixMgr.cpp
     CustomRuneWordMgr.cpp
     CustomTitanShard.cpp
+    CustomTitanUI.cpp
     GameEventMgr.cpp
     GuardMgr.cpp
     GMTicketMgr.cpp
@@ -269,6 +270,7 @@ set (game_SRCS
     CustomItemAffixMgr.h
     CustomRuneWordMgr.h
     CustomTitanShard.h
+    CustomTitanUI.h
     Formulas.h
     GameEventMgr.h
     Geometry.h

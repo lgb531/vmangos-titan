@@ -23,6 +23,7 @@
 #include "CustomHardcore.h"
 #include "CustomHoradricCube.h"
 #include "CustomTitanShard.h"
+#include "CustomTitanUI.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
 #include "Opcodes.h"
@@ -790,7 +791,7 @@ void WorldSession::SendListInventory(ObjectGuid vendorguid, uint8 menu_type)
         data << uint8(0);                                   // count==0, next will be error code
         data << uint8(0);                                   // "Vendor has no inventory"
         SendPacket(&data);
-        CustomTitanShard::SendAddonVendorItems(*GetPlayer(), pCreature->GetEntry());
+        CustomTitanUI::SendShopPrices(*GetPlayer(), pCreature->GetEntry());
         return;
     }
 
@@ -874,13 +875,13 @@ void WorldSession::SendListInventory(ObjectGuid vendorguid, uint8 menu_type)
     {
         data << uint8(0);                                   // "Vendor has no inventory"
         SendPacket(&data);
-        CustomTitanShard::SendAddonVendorItems(*GetPlayer(), pCreature->GetEntry());
+        CustomTitanUI::SendShopPrices(*GetPlayer(), pCreature->GetEntry());
         return;
     }
 
     data.put<uint8>(count_pos, count);
     SendPacket(&data);
-    CustomTitanShard::SendAddonVendorItems(*GetPlayer(), pCreature->GetEntry());
+    CustomTitanUI::SendShopPrices(*GetPlayer(), pCreature->GetEntry());
 }
 
 void WorldSession::HandleAutoStoreBagItemOpcode(WorldPackets::Item::AutoStoreBagItem const& packet)

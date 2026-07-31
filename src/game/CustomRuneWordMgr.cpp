@@ -58,6 +58,52 @@ namespace
         item.SetUInt32Value(ITEM_FIELD_DURATION, itemPrototype.Duration);
         item.SetCount(1);
     }
+
+    void TryApplyGeneratedReplacementAffixes(Item& item, Player& player,
+                                             CustomRuneWordApplication& application)
+    {
+        if (!application.resultItemId || !application.enchantmentIds.empty())
+            return;
+
+        ItemPrototype const* itemPrototype = item.GetProto();
+        if (!itemPrototype || !sCustomItemAffixMgr.IsEnabled() ||
+            !sCustomItemAffixMgr.CanGenerateFor(*itemPrototype))
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "Diablo rune word %u result item %u cannot roll generated affixes.",
+                     application.runeWordEntry, application.resultItemId);
+            return;
+        }
+
+        CustomItemAffixResult const affixResult = sCustomItemAffixMgr.GenerateAffixes(*itemPrototype);
+        if (affixResult.affixes.empty())
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "Diablo rune word %u result item %u generated no affixes.",
+                     application.runeWordEntry, application.resultItemId);
+            return;
+        }
+
+        if (!sCustomItemAffixMgr.ApplyAffixes(item, affixResult))
+        {
+            sLog.Out(LOG_BASIC, LOG_LVL_ERROR,
+                     "Diablo rune word %u result item %u failed to apply generated affixes.",
+                     application.runeWordEntry, application.resultItemId);
+            return;
+        }
+
+        for (uint32 slotIndex = 0; slotIndex < affixResult.affixes.size(); ++slotIndex)
+        {
+            application.enchantmentIds.push_back(affixResult.affixes[slotIndex].enchantmentId);
+            application.slotIndexes.push_back(slotIndex);
+        }
+
+        sLog.Out(LOG_BASIC, LOG_LVL_DETAIL,
+                 "Diablo rune word %u result item %u generated %u/%u affixes (budget %u/%u) for player %s.",
+                 application.runeWordEntry, application.resultItemId, uint32(affixResult.affixes.size()),
+                 affixResult.requestedCount, affixResult.rolledBudget, affixResult.totalBudget,
+                 player.GetName());
+    }
 }
 
 CustomRuneWordMgr& CustomRuneWordMgr::Instance()
@@ -157,10 +203,16 @@ void CustomRuneWordMgr::LoadFromDB()
             continue;
         }
 
-        if (runeWord.resultItemId && !sObjectMgr.GetItemPrototype(runeWord.resultItemId))
+        if (runeWord.resultItemId)
         {
-            ++missingResultItemCount;
-            continue;
+            ItemPrototype const* resultItemPrototype = sObjectMgr.GetItemPrototype(runeWord.resultItemId);
+            if (!resultItemPrototype)
+            {
+                ++missingResultItemCount;
+                continue;
+            }
+
+            resultItemPrototype->Discovered = true;
         }
 
         bool unsupportedEnchant = false;
@@ -423,6 +475,7 @@ bool CustomRuneWordMgr::Apply(Item& item, uint32 runeWordEntry, Player& player,
         if (!resultItemPrototype)
             return false;
 
+        resultItemPrototype->Discovered = true;
         ClearRuneWordReplacementEnchantments(item, player);
         if (!item.ChangeEntry(resultItemPrototype))
             return false;
@@ -448,6 +501,8 @@ bool CustomRuneWordMgr::Apply(Item& item, uint32 runeWordEntry, Player& player,
         preparedApplication.slotIndexes.push_back(nextSlotIndex);
         ++nextSlotIndex;
     }
+
+    TryApplyGeneratedReplacementAffixes(item, player, preparedApplication);
 
     item.SetState(ITEM_CHANGED, &player);
 

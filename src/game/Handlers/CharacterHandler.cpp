@@ -44,6 +44,7 @@
 #include "MapManager.h"
 #include "AccountMgr.h"
 #include "CustomHoradricCube.h"
+#include "CustomTitanUI.h"
 
 class LoginQueryHolder : public SqlQueryHolder
 {
@@ -610,6 +611,7 @@ void WorldSession::HandlePlayerLogin(LoginQueryHolder *holder)
 
     // 赫拉迪克方块复用炉石物品位：唯一 + 登录补发。
     CustomHoradricCube::EnsurePlayerHasCube(*pCurrChar);
+    CustomTitanUI::SendHello(*pCurrChar);
 
     static SqlStatementID updChars;
     static SqlStatementID updAccount;

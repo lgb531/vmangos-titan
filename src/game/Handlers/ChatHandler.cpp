@@ -21,7 +21,7 @@
 
 #include "Common.h"
 #include "CustomHardcore.h"
-#include "CustomTitanShard.h"
+#include "CustomTitanUI.h"
 #include "Log.h"
 #include "WorldPacket.h"
 #include "WorldSession.h"
@@ -168,6 +168,16 @@ void WorldSession::HandleChatMessageOpcode(WorldPackets::Chat::ChatMessage const
     if (_player && !CustomHardcore::CanSendChat(*_player, packet.type))
     {
         CustomHardcore::BlockIfFallen(*_player, CustomHardcore::ActionBlock::CHAT);
+        return;
+    }
+
+    // TTRL 在 1.12 客户端侧通过固定自定义频道承载上行 RPC。
+    // 服务端只处理协议包，不把这个频道内容当普通聊天广播。
+    if (packet.type == CHAT_MSG_CHANNEL && CustomTitanUI::IsRpcChannel(packet.whisperTargetOrChannel))
+    {
+        if (GetPlayer())
+            CustomTitanUI::HandleAddonMessage(*GetPlayer(), packet.message);
+
         return;
     }
 
@@ -410,7 +420,7 @@ void WorldSession::HandleChatMessageOpcode(WorldPackets::Chat::ChatMessage const
             {
                 std::string target = packet.whisperTargetOrChannel;
                 if (normalizePlayerName(target) && target == GetPlayer()->GetName() &&
-                    CustomTitanShard::HandleAddonMessage(*GetPlayer(), packet.message))
+                    CustomTitanUI::HandleAddonMessage(*GetPlayer(), packet.message))
                     return;
 
                 return;

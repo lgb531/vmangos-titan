@@ -13468,9 +13468,6 @@ void Player::RewardQuest(Quest const* pQuest, uint32 reward, WorldObject* questE
     if (announce)
         SendQuestReward(pQuest, xp);
 
-    // 泰坦碎片：按任务等级奖励到独立角色余额。
-    CustomTitanShard::OnQuestRewarded(*this, pQuest, questEnder);
-
     bool handled = false;
 
     switch (questEnder->GetTypeId())
@@ -15287,6 +15284,9 @@ bool Player::LoadFromDB(ObjectGuid guid, SqlQueryHolder* holder)
 
     _LoadItemLoot(holder->TakeResult(PLAYER_LOGIN_QUERY_LOADITEMLOOT));
 
+    // 泰坦碎片是独立角色余额，不随背包物品加载。
+    CustomTitanShard::Load(*this, holder->TakeResult(PLAYER_LOGIN_QUERY_LOADTITANSHARDS));
+
     // update items with duration and realtime
     UpdateItemDuration(timeDiff, true);
 
@@ -16832,6 +16832,7 @@ void Player::SaveToDB(bool online, bool force)
     _SaveSkills();
     m_reputationMgr.SaveToDB();
     m_honorMgr.Save();
+    CustomTitanShard::Save(*this);
 
     // Systeme de phasing
     sObjectMgr.SetPlayerWorldMask(GetGUIDLow(), GetWorldMask());
@@ -21410,6 +21411,51 @@ void Player::SendSpellCooldown(uint32 spellId, Milliseconds cooldown, ObjectGuid
     cooldownEntry.cooldown = cooldown;
     packet->cooldownEntries.emplace_back(cooldownEntry);
     GetSession()->SendPacket(std::move(packet));
+}
+
+Milliseconds Player::GetSpellCooldownRemaining(SpellEntry const* spellEntry) const
+{
+    if (!spellEntry)
+        return Milliseconds(0);
+
+    TimePoint const now = sWorld.GetCurrentClockTime();
+    TimePoint expireTime = now;
+    bool isPermanent = false;
+
+    auto collectCooldown = [&](CooldownContainer::ConstIterator itr)
+    {
+        if (itr == m_cooldownMap.end())
+            return;
+
+        auto& cdData = itr->second;
+        if (cdData->IsPermanent())
+        {
+            isPermanent = true;
+            return;
+        }
+
+        TimePoint spellExpireTime = now;
+        TimePoint catExpireTime = now;
+
+        if (cdData->GetSpellCDExpireTime(spellExpireTime) && spellExpireTime > expireTime)
+            expireTime = spellExpireTime;
+
+        if (cdData->GetCatCDExpireTime(catExpireTime) && catExpireTime > expireTime)
+            expireTime = catExpireTime;
+    };
+
+    collectCooldown(m_cooldownMap.FindBySpellId(spellEntry->Id));
+
+    if (spellEntry->Category)
+        collectCooldown(m_cooldownMap.FindByCategory(spellEntry->Category));
+
+    if (isPermanent)
+        return Milliseconds::max();
+
+    if (expireTime <= now)
+        return Milliseconds(0);
+
+    return std::chrono::duration_cast<Milliseconds>(expireTime - now);
 }
 
 void Player::SendSpellRemoved(uint32 spellId) const

@@ -21,6 +21,7 @@
 
 #include "Common.h"
 #include "CustomHardcore.h"
+#include "CustomTitanUI.h"
 #include "Language.h"
 #include "Database/DatabaseEnv.h"
 #include "Database/DatabaseImpl.h"
@@ -400,6 +401,7 @@ void WorldSession::HandleZoneUpdateOpcode(WorldPackets::Misc::ZoneUpdate const& 
 void WorldSession::HandleSetSelectionOpcode(WorldPackets::Misc::SetSelection const& packet)
 {
     _player->SetSelectionGuid(packet.guid);
+    CustomTitanUI::SendTargetCastStatus(*_player);
 
     // update reputation list if need
     Unit* unit = ObjectAccessor::GetUnit(*_player, packet.guid);   // can select group members at diff maps

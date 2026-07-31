@@ -15,9 +15,7 @@
 
 class Player;
 class Item;
-class Quest;
 class QueryResult;
-class WorldObject;
 
 namespace CustomTitanShard
 {
@@ -29,8 +27,6 @@ namespace CustomTitanShard
 
     using VendorShardItemList = std::vector<VendorShardItem>;
 
-    char const* AddonPrefix();
-
     bool IsEnabled();
     void LoadVendorItems();
 
@@ -40,17 +36,13 @@ namespace CustomTitanShard
     uint32 GetBalance(Player const& player);
     bool Add(Player& player, uint32 amount, char const* reason, uint32 sourceId = 0);
     bool Spend(Player& player, uint32 amount, char const* reason, uint32 sourceId = 0);
+    bool IsTokenItem(Item const* item);
+    bool HandleTokenUse(Player& player, Item* item);
 
     void SendAddonBalance(Player& player);
-    void SendAddonVendorItems(Player& player, uint32 vendorEntry);
-    void SendAddonQuestReward(Player& player, Quest const* quest);
-    bool HandleAddonMessage(Player& player, std::string const& message);
 
     VendorShardItemList const* GetVendorItems(uint32 vendorEntry);
     bool GetVendorItemCost(uint32 vendorEntry, uint32 itemEntry, uint32& shardCost);
-
-    // 任务交完后调用：按任务等级给泰坦碎片。
-    void OnQuestRewarded(Player& player, Quest const* quest, WorldObject* questEnder);
 
     // 采集涨点路径调用（采矿/采药/剥皮）：
     // reqSkillValue = 节点/尸体要求技能等级（红线），用作「内容等级」缩放碎片。

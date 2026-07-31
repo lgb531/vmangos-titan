@@ -1381,6 +1381,7 @@ class Player final: public Unit
         void SendClearCooldown(uint32 spellId, Unit const* target) const;
         void SendClearAllCooldowns(Unit const* target) const;
         void SendSpellCooldown(uint32 spellId, Milliseconds cooldown, ObjectGuid target) const;
+        Milliseconds GetSpellCooldownRemaining(SpellEntry const* spellEntry) const;
         void _LoadSpellCooldowns(std::unique_ptr<QueryResult> result);
         void _SaveSpellCooldowns() const;
 
